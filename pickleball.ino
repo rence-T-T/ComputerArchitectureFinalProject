@@ -95,16 +95,17 @@ struct Team {
 };
 
 struct MatchRec {
-  char    tA[NAME_LEN], tB[NAME_LEN];
-  uint8_t sA, sB;
-  bool    aWon, valid;
+  char     tA[NAME_LEN], tB[NAME_LEN];
+  uint8_t  sA, sB;
+  uint16_t rallyCnt;      // ← new
+  bool     aWon, valid;
 };
 
-struct Snap { uint8_t sA, sB, srv, srvT; bool swpA, swpB; };
+struct Snap { uint8_t sA, sB, srv, srvT; bool swpA, swpB, srvU; };  // srvU added
 
 // ── EEPROM ─────────────────────────────────────────────────────
 #define EEPROM_MAGIC 0xAB
-#define EEPROM_VER   0x02
+#define EEPROM_VER   0x03
 
 // ── DATA ───────────────────────────────────────────────────────
 Team     T[MAX_TEAMS];
@@ -145,7 +146,7 @@ char    tmpTN[NAME_LEN], tmpP1[NAME_LEN];
 
 // ── PADDLES ────────────────────────────────────────────────────
 int8_t p1aY = 2, p1bY = 6;
-int8_t p2aY = 2, p2bY = 6;
+int8_t p2aY = 6, p2bY = 2;
 int8_t pAx = BASELINE_A;
 int8_t pBx = BASELINE_B;
 bool   aAtNet = false, bAtNet = false;
@@ -163,6 +164,8 @@ unsigned long lastTick = 0;
 // ── RULE STATE ─────────────────────────────────────────────────
 RallyPhase rPhase = RP_FREE;
 bool       ballBouncedSinceHit = false;
+bool     srvUsed  = true;   // true = 2nd server is up (or game-start single); false = 1st server still to go
+uint16_t rallyCount = 0;
 
 // ── HELPERS ────────────────────────────────────────────────────
 int8_t teamCount() {
@@ -319,14 +322,15 @@ void decode(uint8_t op) {
       fN = true; pFlags(); audio(F("UNDO_FAIL"));
       Serial.println(F("[!] Nothing to undo"));
     } else {
-      if (undoStk[undoTop].swpA != swappedA) { int8_t tmp = p1aY; p1aY = p1bY; p1bY = tmp; }
-      if (undoStk[undoTop].swpB != swappedB) { int8_t tmp = p2aY; p2aY = p2bY; p2bY = tmp; }
       rSA      = undoStk[undoTop].sA;
       rSB      = undoStk[undoTop].sB;
       rSrv     = undoStk[undoTop].srv;
       rSrvT    = undoStk[undoTop].srvT;
       swappedA = undoStk[undoTop].swpA;
       swappedB = undoStk[undoTop].swpB;
+      srvUsed  = undoStk[undoTop].srvU;
+      resetPosA();
+      resetPosB();
       undoTop--;
       setFlags(0, false); audio(F("UNDO")); pScore();
       if (st == ST_GAME) pGame();
@@ -511,7 +515,13 @@ void execRstConf(uint8_t op) {
   if (op == OP_SEL) {
     rSA = 0; rSB = 0; rSrv = 2; rSrvT = 0; undoTop = -1;
     swappedA = false; swappedB = false;
-    p1aY = 2; p1bY = 6; p2aY = 2; p2bY = 6;
+    srvUsed  = true;
+    rallyCount = 0;
+    mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
+    p1aY = 2; p1bY = 6; p2aY = 6; p2bY = 2;
+    pAx = BASELINE_A; pBx = BASELINE_B;
+    aAtNet = false; bAtNet = false;
+    gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
     audio(F("RESET"));
     spawnBall();
@@ -591,9 +601,11 @@ bool paddleCoversY_B(int8_t y) {
 
 void startGame() {
   rSA = 0; rSB = 0; rSrv = 2; rSrvT = 0; undoTop = -1;
+  srvUsed  = true;    // ← game starts with only one serve for serving team
+  rallyCount = 0;     // ← new
   swappedA = false; swappedB = false;
   mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
-  p1aY = 2; p1bY = 6; p2aY = 2; p2bY = 6;
+  p1aY = 2; p1bY = 6; p2aY = 6; p2bY = 2;
   pAx = BASELINE_A; pBx = BASELINE_B;
   aAtNet = false; bAtNet = false;
   qP1a = qP1b = qP2a = qP2b = 0;
@@ -688,6 +700,21 @@ void tickBall() {
   pGame();
 }
 
+// ── CANONICAL POSITIONING ──────────────────────────────────────
+// Snaps a team's paddles back to their official starting rows.
+// Which paddle lands on top vs bottom is decided purely by that
+// team's swap flag — mid-rally drift from manual movement is wiped
+// out every time this runs, so positions never desync from the flag.
+void resetPosA() {
+  if (!swappedA) { p1aY = 2; p1bY = 6; }
+  else           { p1aY = 6; p1bY = 2; }
+}
+
+void resetPosB() {
+  if (!swappedB) { p2aY = 6; p2bY = 2; }
+  else           { p2aY = 2; p2bY = 6; }
+}
+
 void pushSnap() {
   if (undoTop < UNDO_DEPTH - 1) {
     undoTop++;
@@ -697,43 +724,45 @@ void pushSnap() {
     undoStk[undoTop].srvT = rSrvT;
     undoStk[undoTop].swpA = swappedA;
     undoStk[undoTop].swpB = swappedB;
+    undoStk[undoTop].srvU = srvUsed;   // ← new
   }
 }
 
 void resolvePt(uint8_t rallyWinner) {
+  rallyCount++;
   pushSnap();
   if (rallyWinner == rSrvT) {
     if (rSrvT == 0) rSA = (uint8_t)ALU_add(rSA, 1);
     else            rSB = (uint8_t)ALU_add(rSB, 1);
 
-    // Attribute to current server — same player keeps serving
     mPts[rSrvT][rSrv - 1]++;
 
-    // Swap court positions only; rSrv unchanged (same player, new side)
-    if (rSrvT == 0) {
-      swappedA = !swappedA;
-      int8_t tmp = p1aY; p1aY = p1bY; p1bY = tmp;
-    } else {
-      swappedB = !swappedB;
-      int8_t tmp = p2aY; p2aY = p2bY; p2bY = tmp;
-    }
+    if (rSrvT == 0) swappedA = !swappedA;
+    else            swappedB = !swappedB;
+    resetPosA();
+    resetPosB();
 
     bool win = ALU_win(rSA, rSB);
     setFlags(rSrvT == 0 ? rSA : rSB, win);
-    audio(F("POINT"));
-    pScore();
+    audio(F("POINT")); pScore();
     if (win) { gRun = false; endMatch(rSrvT); return; }
   } else {
-    // Receiving team wins — side-out, serving team changes
-    rSrvT = (rSrvT == 0) ? 1 : 0;
-    // Right-side player of the new serving team becomes server:
-    //   Team A: right = bottom (high Y) → swappedA=false → P2 right → rSrv=2
-    //   Team B: right = top   (low  Y) → swappedB=false → P3 right → rSrv=1
-    //   Formulas are OPPOSITE because Team B faces the opposite direction
-    if (rSrvT == 0) rSrv = swappedA ? 1 : 2;
-    else            rSrv = swappedB ? 2 : 1;
-    setFlags(0, false);
-    audio(F("SIDE_OUT"));
+    // ── Receiving team wins the rally ──────────────────────────
+    if (!srvUsed) {
+      // First server of this stint lost → second server steps up, same team
+      srvUsed = true;
+      rSrv = (rSrv == 1) ? 2 : 1;   // switch to the partner
+      setFlags(0, false);
+      audio(F("SECOND_SERVER"));
+    } else {
+      // Second server (or game-start single) lost → side-out
+      rSrvT = (rSrvT == 0) ? 1 : 0;
+      if (rSrvT == 0) rSrv = swappedA ? 1 : 2;
+      else            rSrv = swappedB ? 1 : 2;
+      srvUsed = false;   // new team gets both servers
+      setFlags(0, false);
+      audio(F("SIDE_OUT"));
+    }
     pScore();
   }
   spawnBall();
@@ -760,6 +789,7 @@ void endMatch(uint8_t wt) {
   strncpy(H[histHead].tA, T[selA].name, NAME_LEN);
   strncpy(H[histHead].tB, T[selB].name, NAME_LEN);
   H[histHead].sA = rSA; H[histHead].sB = rSB; H[histHead].aWon = (wt == 0);
+  H[histHead].rallyCnt = rallyCount;   // ← new
   histHead = (histHead + 1) % MAX_HIST;
   if (histCnt < MAX_HIST) histCnt++;
 
@@ -835,6 +865,8 @@ void pPick(bool reassign) {
 void pGame() {
   clr();
   pScore();
+  Serial.print(F("Rally: ")); Serial.println(rallyCount);
+
   int8_t sti = (rSrvT == 0) ? selA : selB;
   int8_t spi = (rSrv  == 1) ? T[sti].p1 : T[sti].p2;
   Serial.print(F("Serving: ")); Serial.print(T[sti].name);
@@ -847,9 +879,32 @@ void pGame() {
   else                                ph = "FREE PLAY";
   Serial.print(F("Phase: ")); Serial.println(ph);
 
-  Serial.print('L');
-  for (int x = 0; x < CW; x++) Serial.print(' ');
-  Serial.println('R');
+  // ── player-name header ──────────────────────────────────────
+  // Paddle slot -> player identity is fixed for the whole match (controls
+  // never change hands): paddle1(W/S)=P1, paddle2(E/D)=P2, paddle3(I/K)=P1,
+  // paddle4(O/L)=P2. A point-swap only moves the Y *value* between the two
+  // registers, so whoever currently holds the smaller Y is on top — that's
+  // the only check needed, and it reads the exact same registers the
+  // on-court markers ('1','2','3','4') are drawn from, so it can't desync.
+  int8_t aTopIdx = (p1aY <= p1bY) ? T[selA].p1 : T[selA].p2;
+  int8_t aBotIdx = (p1aY <= p1bY) ? T[selA].p2 : T[selA].p1;
+
+  int8_t bTopIdx = (p2aY <= p2bY) ? T[selB].p1 : T[selB].p2;
+  int8_t bBotIdx = (p2aY <= p2bY) ? T[selB].p2 : T[selB].p1;
+
+  const char* aTopN = (aTopIdx >= 0 && P[aTopIdx].active) ? P[aTopIdx].name : "---";
+  const char* aBotN = (aBotIdx >= 0 && P[aBotIdx].active) ? P[aBotIdx].name : "---";
+  const char* bTopN = (bTopIdx >= 0 && P[bTopIdx].active) ? P[bTopIdx].name : "---";
+  const char* bBotN = (bBotIdx >= 0 && P[bBotIdx].active) ? P[bBotIdx].name : "---";
+
+  {
+    int rowW = CW + 2;
+    int sp = rowW - 8 - (int)strlen(aTopN) - (int)strlen(bTopN);
+    if (sp < 1) sp = 1;
+    Serial.print(F("L - ")); Serial.print(aTopN);
+    for (int i = 0; i < sp; i++) Serial.print(' ');
+    Serial.print(bTopN); Serial.println(F(" - R"));
+  }
 
   Serial.print('+');
   for (int x = 0; x < CW; x++) {
@@ -886,9 +941,14 @@ void pGame() {
   for (int x = 0; x < CW; x++) Serial.print('-');
   Serial.println('+');
 
-  Serial.print('R');
-  for (int x = 0; x < CW; x++) Serial.print(' ');
-  Serial.println('L');
+{
+    int rowW = CW + 2;
+    int sp = rowW - 8 - (int)strlen(aBotN) - (int)strlen(bBotN);
+    if (sp < 1) sp = 1;
+    Serial.print(F("R - ")); Serial.print(aBotN);
+    for (int i = 0; i < sp; i++) Serial.print(' ');
+    Serial.print(bBotN); Serial.println(F(" - L"));
+  }
 
   Serial.print(F("  ")); Serial.print(T[selA].name);
   int sp = (CW + 2) - (int)strlen(T[selA].name) - (int)strlen(T[selB].name) - 2;
@@ -959,6 +1019,7 @@ void pHistDet(int8_t idx) {
   clr(); sep(); Serial.println(F("MATCH DETAIL")); lin();
   Serial.print(H[idx].tA); Serial.print(F(" vs ")); Serial.println(H[idx].tB);
   Serial.print(F("Score  : ")); Serial.print(H[idx].sA); Serial.print(F(" - ")); Serial.println(H[idx].sB);
+  Serial.print(F("Rallies: ")); Serial.println(H[idx].rallyCnt);   // ← new
   Serial.print(F("Winner : ")); Serial.println(H[idx].aWon ? H[idx].tA : H[idx].tB);
   lin();
   Serial.print(F("[7SEG] "));
