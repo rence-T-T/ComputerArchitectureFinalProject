@@ -246,6 +246,8 @@ void execRstConf(uint8_t op) {
     gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
     audio(F("RESET"));
+    initTFT();
+    drawCourtFrameTFT();
     spawnBall();
     st = ST_GAME; pGame();
   }

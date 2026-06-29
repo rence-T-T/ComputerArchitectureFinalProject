@@ -1,5 +1,5 @@
 #pragma once
-#include "types.h"   // pulls in config.h and Arduino.h
+#include "types.h"
 
 // ── DATA ───────────────────────────────────────────────────────
 extern Team     T[MAX_TEAMS];
@@ -19,13 +19,13 @@ extern int8_t selA, selB;
 extern int8_t detT;
 extern int8_t editT, editP;
 extern bool   reassignP1;
-extern bool   swappedA;   // false: P1=left(top), P2=right(btm,serves)
-extern bool   swappedB;   // false: P1=left(btm), P2=right(top,serves)
+extern bool   swappedA;
+extern bool   swappedB;
 
 // ── CPU REGISTERS ──────────────────────────────────────────────
 extern uint8_t rSA, rSB;
 extern uint8_t rSrv, rSrvT;
-extern uint8_t srvSlot;   // roster identity (1=P1, 2=P2) of current server
+extern uint8_t srvSlot;
 
 // ── STATUS FLAGS ───────────────────────────────────────────────
 extern bool fZ, fOV, fN;
@@ -46,18 +46,21 @@ extern int8_t pAx;
 extern int8_t pBx;
 extern bool   aAtNet, bAtNet;
 
-// ── QUEUED MOVES (buffered per tick) ───────────────────────────
+// ── QUEUED MOVES ───────────────────────────────────────────────
 extern int8_t qP1a, qP1b;
 extern int8_t qP2a, qP2b;
 extern bool   qANetPend, qBNetPend;
 
 // ── BALL ───────────────────────────────────────────────────────
 extern int8_t  bX, bY, bVX, bVY;
+extern int8_t  bZ, bVZ;          // height + vertical velocity
+extern HitType bType;            // hit type currently in flight
+extern uint8_t bMoveAccum;       // fractional-tick counter (Lob: 3-per-4)
+extern uint8_t bBounceCnt;       // 0=none, 1=last chance, 2=point over
 extern bool    gRun;
 extern unsigned long lastTick;
 
 // ── RULE STATE ─────────────────────────────────────────────────
 extern RallyPhase rPhase;
-extern bool       ballBouncedSinceHit;
-extern bool       srvUsed;   // true = 2nd server is up (or game-start single)
+extern bool       srvUsed;
 extern uint16_t   rallyCount;

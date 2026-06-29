@@ -17,6 +17,19 @@ enum State {
 
 enum RallyPhase { RP_SERVE, RP_FIRST_BOUNCE, RP_FREE };
 
+// Pre-assigned per player, per paddle section. Set at registration/edit,
+// fixed for the whole match.
+enum HitType : uint8_t { HIT_NORMAL, HIT_LOB, HIT_SMASH };
+
+// Derived each tick from bZ/bVZ/bBounceCnt, for Serial + TFT color coding.
+enum BallColor : uint8_t {
+  BC_HIGH,       // 'G' ascending, or descending but Z >= NET_CLEAR_Z
+  BC_NETRISK,    // 'g' descending, Z < NET_CLEAR_Z, before 1st bounce
+  BC_BOUNCE1,    // 'W' 1st bounce
+  BC_LASTCHANCE, // 'r' after 1st bounce, before 2nd
+  BC_BOUNCE2     // 'R' 2nd bounce, point over
+};
+
 // ── STRUCTS ────────────────────────────────────────────────────
 struct Player {
   char     name[NAME_LEN];
@@ -25,6 +38,7 @@ struct Player {
   uint8_t  highScore;
   uint8_t  played;
   bool     active;
+  HitType  section[3];   // [0]=top [1]=mid [2]=bot, defaults HIT_NORMAL
 };
 
 struct Team {
@@ -41,5 +55,4 @@ struct MatchRec {
   bool     aWon, valid;
 };
 
-// srvS = roster identity (1=P1, 2=P2) of the current server
 struct Snap { uint8_t sA, sB, srv, srvT, srvS; bool swpA, swpB, srvU; };
