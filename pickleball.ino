@@ -30,6 +30,7 @@
 void setup() {
   Serial.begin(115200);
   while (!Serial) {}
+  initTFT();
   for (int i = 0; i < MAX_TEAMS;   i++) { T[i].active = false; T[i].p1 = -1; T[i].p2 = -1; }
   for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
   for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }

@@ -42,7 +42,7 @@ static const int8_t SMASH_BVZ0_OPTS[3] = {8, 10, 12};
 static const int8_t SMASH_BVX_OPTS[2]  = {2, 3};
 
 // ── TIMING ─────────────────────────────────────────────────────
-#define BALL_MS     1000UL
+#define BALL_MS     2000UL
 
 // ── LIMITS ─────────────────────────────────────────────────────
 #define MAX_TEAMS   10

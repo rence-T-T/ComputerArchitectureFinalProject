@@ -2,7 +2,7 @@
 #include "globals.h"
 #include "helpers.h"
 #include "hardware.h"
-#include "game.h"
+#include "game.h"    // ballColorChar()
 
 void pMenu() {
   clr(); sep();
@@ -45,7 +45,9 @@ void pDetail(int8_t ti) {
   Serial.print(cur==2?F("> "):F("  ")); Serial.println(F("Edit P2 Name"));
   Serial.print(cur==3?F("> "):F("  ")); Serial.println(F("Reassign P1"));
   Serial.print(cur==4?F("> "):F("  ")); Serial.println(F("Reassign P2"));
-  Serial.print(cur==5?F("> "):F("  ")); Serial.println(F("Delete Team"));
+  Serial.print(cur==5?F("> "):F("  ")); Serial.println(F("Edit P1 Sections"));
+  Serial.print(cur==6?F("> "):F("  ")); Serial.println(F("Edit P2 Sections"));
+  Serial.print(cur==7?F("> "):F("  ")); Serial.println(F("Delete Team"));
   lin(); Serial.println(F("W/S=Nav  E=Select  B=Back"));
 }
 
@@ -65,17 +67,33 @@ void pPick(bool reassign) {
   lin(); Serial.println(F("W/S=Nav  E=Select  B=Back"));
 }
 
+static const __FlashStringHelper* hitName(HitType h) {
+  switch (h) {
+    case HIT_LOB:   return F("Lob");
+    case HIT_SMASH: return F("Smash");
+    default:        return F("Normal");
+  }
+}
+
+void pSections(int8_t pi) {
+  clr(); sep();
+  if (pi < 0 || !P[pi].active) { Serial.println(F("No player")); return; }
+  Serial.print(F("SECTIONS: ")); Serial.println(P[pi].name); lin();
+  const char* sname[3] = {"Top","Mid","Bot"};
+  for (uint8_t s = 0; s < 3; s++) {
+    Serial.print(cur==(int8_t)s?F("> "):F("  "));
+    Serial.print(sname[s]); Serial.print(F(": "));
+    Serial.println(hitName(P[pi].section[s]));
+  }
+  lin(); Serial.println(F("W/S=Nav  E=Cycle  B=Back"));
+}
+
 void pGame() {
   clr();
-  pScore();   // also calls drawScoreTFT()
-
-  // Ball state
-  Serial.print(F("Ball [")); Serial.print(ballColorChar());
-  Serial.print(F("] Z=")); Serial.print(bZ);
-  Serial.print(F(" VZ=")); Serial.print(bVZ);
-  Serial.print(F(" Bnc=")); Serial.println(bBounceCnt);
-
+  pScore();
   Serial.print(F("Rally: ")); Serial.println(rallyCount);
+  Serial.print(F("Ball : ")); Serial.print(ballColorChar());
+  Serial.print(F(" Z=")); Serial.println(bZ);
 
   int8_t sti = (rSrvT == 0) ? selA : selB;
   int8_t spi = (srvSlot == 1) ? T[sti].p1 : T[sti].p2;
@@ -94,76 +112,81 @@ void pGame() {
   int8_t bTopIdx = (p2aY <= p2bY) ? T[selB].p1 : T[selB].p2;
   int8_t bBotIdx = (p2aY <= p2bY) ? T[selB].p2 : T[selB].p1;
 
-  const char* aTopN = (aTopIdx>=0&&P[aTopIdx].active) ? P[aTopIdx].name : "---";
-  const char* aBotN = (aBotIdx>=0&&P[aBotIdx].active) ? P[aBotIdx].name : "---";
-  const char* bTopN = (bTopIdx>=0&&P[bTopIdx].active) ? P[bTopIdx].name : "---";
-  const char* bBotN = (bBotIdx>=0&&P[bBotIdx].active) ? P[bBotIdx].name : "---";
+  const char* aTopN = (aTopIdx >= 0 && P[aTopIdx].active) ? P[aTopIdx].name : "---";
+  const char* aBotN = (aBotIdx >= 0 && P[aBotIdx].active) ? P[aBotIdx].name : "---";
+  const char* bTopN = (bTopIdx >= 0 && P[bTopIdx].active) ? P[bTopIdx].name : "---";
+  const char* bBotN = (bBotIdx >= 0 && P[bBotIdx].active) ? P[bBotIdx].name : "---";
 
-  // Print 2 chars per X-cell to approximate the TFT ~2.7:1 court aspect ratio
-  // Header row: player names
-  Serial.print(F("L - ")); Serial.print(aTopN);
-  int sp = (CW*2 + 2) - 8 - (int)strlen(aTopN) - (int)strlen(bTopN);
-  if (sp < 1) sp = 1;
-  for (int i = 0; i < sp; i++) Serial.print(' ');
-  Serial.print(bTopN); Serial.println(F(" - R"));
+  {
+    int rowW = CW * 2 + 2;
+    int sp   = rowW - 8 - (int)strlen(aTopN) - (int)strlen(bTopN);
+    if (sp < 1) sp = 1;
+    Serial.print(F("L - ")); Serial.print(aTopN);
+    for (int i = 0; i < sp; i++) Serial.print(' ');
+    Serial.print(bTopN); Serial.println(F(" - R"));
+  }
 
-  // Top border
+  // Top border (2 chars per X cell per spec)
   Serial.print('+');
   for (int x = 0; x < CW; x++) {
-    char c = '-';
-    if (x == NVZ_L_START || x == NVZ_R_END) c = 'K';
-    else if (x == NET_X)                    c = 'N';
-    Serial.print(c); Serial.print(c);   // 2 chars per cell
+    if (x == NVZ_L_START || x == NVZ_R_END) { Serial.print('K'); Serial.print('K'); }
+    else if (x == NET_X)                    { Serial.print('N'); Serial.print('N'); }
+    else                                    { Serial.print('-'); Serial.print('-'); }
   }
   Serial.println('+');
 
   for (int8_t y = 0; y < CH; y++) {
     Serial.print('|');
     for (int8_t x = 0; x < CW; x++) {
-      bool kL = (x >= NVZ_L_START && x < NET_X);
-      bool kR = (x > NET_X && x <= NVZ_R_END);
-      bool a1 = (x==pAx && y>=p1aY-PAD_HALF && y<=p1aY+PAD_HALF);
-      bool a2 = (x==pAx && y>=p1bY-PAD_HALF && y<=p1bY+PAD_HALF);
-      bool b1 = (x==pBx && y>=p2aY-PAD_HALF && y<=p2aY+PAD_HALF);
-      bool b2 = (x==pBx && y>=p2bY-PAD_HALF && y<=p2bY+PAD_HALF);
-      char ch, ch2;
-      if (x==bX && y==bY) {
-        ch = ballColorChar(); ch2 = ch;
-      } else if (a1) { ch = '1'; ch2 = '1'; }
-      else if (a2)   { ch = '2'; ch2 = '2'; }
-      else if (b1)   { ch = '3'; ch2 = '3'; }
-      else if (b2)   { ch = '4'; ch2 = '4'; }
-      else if (x==NET_X)     { ch = '|'; ch2 = '|'; }
-      else if (kL || kR)     { ch = '.'; ch2 = '.'; }
-      else                   { ch = ' '; ch2 = ' '; }
-      Serial.print(ch); Serial.print(ch2);
+      bool kL  = (x >= NVZ_L_START && x < NET_X);
+      bool kR  = (x > NET_X && x <= NVZ_R_END);
+      bool a1  = (x == pAx && y >= p1aY - PAD_HALF && y <= p1aY + PAD_HALF);
+      bool a2  = (x == pAx && y >= p1bY - PAD_HALF && y <= p1bY + PAD_HALF);
+      bool b1  = (x == pBx && y >= p2aY - PAD_HALF && y <= p2aY + PAD_HALF);
+      bool b2  = (x == pBx && y >= p2bY - PAD_HALF && y <= p2bY + PAD_HALF);
+      bool ctr = (y == CH / 2 && x != NET_X && !(kL || kR));
+      char c1, c2;
+      if      (x == bX && y == bY) { c1 = ballColorChar(); c2 = ballColorChar(); }
+      else if (a1)                  { c1 = '1'; c2 = '1'; }
+      else if (a2)                  { c1 = '2'; c2 = '2'; }
+      else if (b1)                  { c1 = '3'; c2 = '3'; }
+      else if (b2)                  { c1 = '4'; c2 = '4'; }
+      else if (x == NET_X)          { c1 = '|'; c2 = '|'; }
+      else if (kL || kR)            { c1 = '.'; c2 = '.'; }
+      else if (ctr)                 { c1 = '-'; c2 = '-'; }
+      else                          { c1 = ' '; c2 = ' '; }
+      Serial.print(c1); Serial.print(c2);
     }
     Serial.println('|');
   }
 
-  // Bottom border
   Serial.print('+');
   for (int x = 0; x < CW; x++) { Serial.print('-'); Serial.print('-'); }
   Serial.println('+');
 
   {
     int rowW = CW * 2 + 2;
-    int sp2 = rowW - 8 - (int)strlen(aBotN) - (int)strlen(bBotN);
-    if (sp2 < 1) sp2 = 1;
+    int sp   = rowW - 8 - (int)strlen(aBotN) - (int)strlen(bBotN);
+    if (sp < 1) sp = 1;
     Serial.print(F("R - ")); Serial.print(aBotN);
-    for (int i = 0; i < sp2; i++) Serial.print(' ');
+    for (int i = 0; i < sp; i++) Serial.print(' ');
     Serial.print(bBotN); Serial.println(F(" - L"));
   }
 
   Serial.print(F("  ")); Serial.print(T[selA].name);
-  {
-    int sp2 = (CW*2+2) - (int)strlen(T[selA].name) - (int)strlen(T[selB].name) - 2;
-    if (sp2 < 1) sp2 = 1;
-    for (int s = 0; s < sp2; s++) Serial.print(' ');
-  }
+  int sp = (CW * 2 + 2) - (int)strlen(T[selA].name) - (int)strlen(T[selB].name) - 2;
+  if (sp < 1) sp = 1;
+  for (int s = 0; s < sp; s++) Serial.print(' ');
   Serial.println(T[selB].name);
-  Serial.println(F("A: W/S=P1  E/D=P2  Q=net | B: I/K=P3  O/L=P4  Y=net"));
-  Serial.println(F("U=Undo  R=Reset  Ball: G=high g=risk W=bnc1 r=last R=over"));
+  Serial.println(F("A: W/S=P1  E/D=P2  Q=net"));
+  Serial.println(F("B: I/K=P3  O/L=P4  Y=net"));
+  Serial.println(F("U=Undo  R=Reset"));
+
+  // TFT update
+  clearCourtTFT();
+  drawCourtFrameTFT();
+  drawPaddlesTFT();
+  drawBallTFT(bX, bY);
 }
 
 void pLBT() {
