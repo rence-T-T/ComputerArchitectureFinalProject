@@ -13,6 +13,3 @@ int8_t nthTeam(int8_t n) {
   return -1;
 }
 
-void sep() { Serial.println(F("================================")); }
-void lin() { Serial.println(F("--------------------------------")); }
-void clr() { for (int i = 0; i < 20; i++) Serial.println(); }

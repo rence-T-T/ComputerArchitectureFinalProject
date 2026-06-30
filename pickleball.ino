@@ -1,5 +1,5 @@
 // ================================================================
-// PICKLEBALL SCORING SYSTEM — SERIAL PROTOTYPE v2
+// PICKLEBALL SCORING SYSTEM — SERIAL + 1.44" TFT PROTOTYPE v3
 // Arduino Uno | 115200 baud | Line ending: Newline
 //
 // GAME CONTROLS:
@@ -8,15 +8,25 @@
 //   Always  : U = Undo   R = Reset
 //   Menu    : W/S = nav   E = confirm   B = back
 //
+// 1.44" ST7735 TFT WIRING:
+//   VCC   -> 5V      GND -> GND
+//   CS    -> D10     RESET -> D8     A0(DC) -> D9
+//   SDA   -> D11 (hardware MOSI)
+//   SCK   -> D13 (hardware SCK)
+//   LED   -> 5V
+//
 // HARDWARE SWAP NOTES:
 //   pScore()      -> 74HC595 shiftOut
 //   pFlags()      -> MCP23017 digitalWrite
 //   audio()       -> DFPlayer serial command
-//   display funcs -> ILI9341 TFT draw calls
+//   tftDrawGame() -> already real ST7735 draw calls (see hardware.cpp)
 //   saveAll/loadAll -> 24LC256 I2C EEPROM
 // ================================================================
 
 #include <EEPROM.h>
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
 #include "config.h"
 #include "types.h"
 #include "globals.h"
@@ -30,7 +40,8 @@
 void setup() {
   Serial.begin(115200);
   while (!Serial) {}
-  initTFT();
+  randomSeed(analogRead(A0));   // unconnected pin noise -> seed for hit-type rolls
+  tftInit();
   for (int i = 0; i < MAX_TEAMS;   i++) { T[i].active = false; T[i].p1 = -1; T[i].p2 = -1; }
   for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
   for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }

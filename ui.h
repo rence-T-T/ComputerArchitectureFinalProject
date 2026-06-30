@@ -1,12 +1,11 @@
 #pragma once
 #include <Arduino.h>
-#include "types.h"
 
 void pMenu();
 void pTeams();
 void pDetail(int8_t ti);
 void pPick(bool reassign);
-void pSections(int8_t pi);
+void pHitType();
 void pGame();
 void pLBT();
 void pLBP();

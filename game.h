@@ -1,32 +1,31 @@
 #pragma once
-#include "types.h"
+#include <Arduino.h>
 
 // ── POSITIONING ────────────────────────────────────────────────
+// Snaps a team's paddles back to their official starting rows.
+// Which paddle lands top vs bottom is decided by the swap flag.
 void resetPosA();
 void resetPosB();
 
 // ── BALL ───────────────────────────────────────────────────────
 void spawnBall();
 
-// ── Z-AXIS PHYSICS ─────────────────────────────────────────────
-void      launchBall(HitType type);   // sets bZ=H, bVZ=bVZ0, bType, bMoveAccum=0
-void      rollSmash(int8_t &bvz0, int8_t &bvx);
-bool      netCleared();               // bZ >= NET_CLEAR_Z at the NET_X-crossing tick
-BallColor ballColor();
-char      ballColorChar();
-
 // ── COURT GEOMETRY ─────────────────────────────────────────────
 bool inKitchenA(int8_t x);
 bool inKitchenB(int8_t x);
 bool paddleCoversY_A(int8_t y);
 bool paddleCoversY_B(int8_t y);
-bool inBoundsX(int8_t x);
-bool inBoundsY(int8_t y);
-bool atOutermostEdge(int8_t x, int8_t y);
 
-// ── SECTION DEFLECTION ─────────────────────────────────────────
-int8_t sectionIndex(int8_t paddleCenterY, int8_t contactY); // 0=top 1=mid 2=bot
-void   deflect(int8_t section);
+// ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
+int8_t sectionOf(int8_t centerY, int8_t y);
+void   rollSmash(int16_t &vz0, uint8_t &vxnum);
+void   applyHitType(uint8_t ht);
+void   rollDeflection(int8_t section);
+void   processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx);
+
+// ── BALL COLOR STATE (for UI) ───────────────────────────────────
+// Returns 'G','g','W','r','R' per the Z/bounce-derived color state rules.
+char ballColorState();
 
 // ── MATCH FLOW ─────────────────────────────────────────────────
 void startGame();

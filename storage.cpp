@@ -1,8 +1,10 @@
 #include <EEPROM.h>
 #include "globals.h"
 #include "storage.h"
+#include "hardware.h"
 
 void saveAll() {
+  tftLoading(F("Saving..."));
   EEPROM.update(0, (uint8_t)EEPROM_MAGIC);
   EEPROM.update(1, (uint8_t)EEPROM_VER);
   int addr = 2;
@@ -15,6 +17,7 @@ void saveAll() {
 }
 
 void loadAll() {
+  tftLoading(F("Loading..."));
   if (EEPROM.read(0) != EEPROM_MAGIC || EEPROM.read(1) != EEPROM_VER) {
     Serial.println(F("[EEPROM] No valid save - starting fresh")); return;
   }

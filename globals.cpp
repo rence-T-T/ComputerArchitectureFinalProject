@@ -21,6 +21,13 @@ bool   reassignP1 = true;
 bool   swappedA = false;
 bool   swappedB = false;
 
+// ── HIT-TYPE ASSIGNMENT SCREEN ─────────────────────────────────
+int8_t htPlayer = -1;
+int8_t htCur = 0;
+int8_t htChainPlayer2 = -1;
+State  htFinalState = ST_TEAMS;
+int8_t htFinalCur = 0;
+
 // ── CPU REGISTERS ──────────────────────────────────────────────
 uint8_t rSA = 0, rSB = 0;
 uint8_t rSrv = 2, rSrvT = 0;
@@ -50,17 +57,26 @@ int8_t qP1a = 0, qP1b = 0;
 int8_t qP2a = 0, qP2b = 0;
 bool   qANetPend = false, qBNetPend = false;
 
-// ── BALL ───────────────────────────────────────────────────────
-int8_t  bX, bY, bVX, bVY;
-int8_t  bZ   = 0;
-int8_t  bVZ  = 0;
-HitType bType = HIT_NORMAL;
-uint8_t bMoveAccum = 0;   // tick counter for Lob fractional-X movement
-uint8_t bBounceCnt = 0;   // 0=none  1=last-chance  2=point-over
+// ── BALL: X/Y ──────────────────────────────────────────────────
+int8_t  bX, bY;
+int8_t  bVXdir = 1;
+uint8_t bVXnum = VXNUM_NORMAL, bVXden = VXDEN_NORMAL;
+int8_t  bXAccum = 0;
+int8_t  bVY = 0;
+
+// ── BALL: Z ────────────────────────────────────────────────────
+int16_t bZ = 0;
+int16_t bVZ = 0;
+
+// ── BALL: RULE-STATE ───────────────────────────────────────────
+uint8_t bounces = 0;
+bool    lastBounceInKitchen = false;
+uint8_t ballLastHitTeam = 0;
+
 bool    gRun = false;
 unsigned long lastTick = 0;
 
 // ── RULE STATE ─────────────────────────────────────────────────
-RallyPhase rPhase    = RP_FREE;
-bool       srvUsed   = true;
+RallyPhase rPhase = RP_FREE;
+bool       srvUsed  = true;
 uint16_t   rallyCount = 0;

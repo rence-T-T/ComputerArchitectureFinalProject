@@ -3,83 +3,40 @@
 #include "hardware.h"
 #include "ui.h"
 #include "storage.h"
-#include <stdlib.h>   // rand()
 
 // ── POSITIONING ────────────────────────────────────────────────
 void resetPosA() {
-  int8_t half = CH / 2;
-  if (!swappedA) { p1aY = half - 2; p1bY = half + 2; }
-  else           { p1aY = half + 2; p1bY = half - 2; }
+  if (!swappedA) { p1aY = 2; p1bY = 6; }
+  else           { p1aY = 6; p1bY = 2; }
 }
 
 void resetPosB() {
-  int8_t half = CH / 2;
-  if (!swappedB) { p2aY = half + 2; p2bY = half - 2; }
-  else           { p2aY = half - 2; p2bY = half + 2; }
+  if (!swappedB) { p2aY = 6; p2bY = 2; }
+  else           { p2aY = 2; p2bY = 6; }
 }
 
-// ── Z HELPERS ─────────────────────────────────────────────────
-void rollSmash(int8_t &bvz0, int8_t &bvx) {
-  bvz0 = SMASH_BVZ0_OPTS[rand() % 3];
-  bvx  = SMASH_BVX_OPTS [rand() % 2];
-}
-
-void launchBall(HitType type) {
-  bType      = type;
-  bMoveAccum = 0;
-  bBounceCnt = 0;
-  switch (type) {
-    case HIT_NORMAL:
-      bZ   = H_NORMAL;
-      bVZ  = NORMAL_BVZ0;
-      // bVX already set to direction by caller, magnitude fixed at 1
-      break;
-    case HIT_LOB:
-      bZ   = H_LOB;
-      bVZ  = LOB_BVZ0;
-      // bVX direction set by caller; magnitude handled via bMoveAccum in tickBall
-      break;
-    case HIT_SMASH: {
-      int8_t vz0, spd;
-      rollSmash(vz0, spd);
-      bZ  = H_SMASH;
-      bVZ = vz0;
-      // preserve direction, apply speed magnitude
-      bVX = (bVX > 0) ? spd : -spd;
-      break;
-    }
-  }
-}
-
-BallColor ballColor() {
-  if (bBounceCnt >= 2) return BC_BOUNCE2;
-  if (bBounceCnt == 1) return BC_LASTCHANCE;
-  if (bZ == GROUND_Z && bBounceCnt == 0) return BC_BOUNCE1;
-  if (bVZ > 0 || bZ >= NET_CLEAR_Z)      return BC_HIGH;
-  return BC_NETRISK;
-}
-
-char ballColorChar() {
-  switch (ballColor()) {
-    case BC_HIGH:       return 'G';
-    case BC_NETRISK:    return 'g';
-    case BC_BOUNCE1:    return 'W';
-    case BC_LASTCHANCE: return 'r';
-    case BC_BOUNCE2:    return 'R';
-    default:            return '?';
-  }
+// ── BALL ───────────────────────────────────────────────────────
+// Serve is always a Normal-arc shot (real pickleball serves are constrained
+// underhand shots too) - regardless of the server's per-section hit-type
+// assignments, which only apply once the ball is actually in a rally.
+void spawnBall() {
+  resetPosA();
+  resetPosB();
+  bX = CW / 2; bY = CH / 2;
+  bVXdir = (rSrvT == 0) ? 1 : -1;
+  bVXnum = VXNUM_NORMAL; bVXden = VXDEN_NORMAL; bXAccum = 0;
+  bVY = 0;
+  bZ  = H_NORMAL;
+  bVZ = VZ0_NORMAL;
+  bounces = 0;
+  lastBounceInKitchen = false;
+  ballLastHitTeam = rSrvT;
+  rPhase = RP_SERVE;
 }
 
 // ── COURT GEOMETRY ─────────────────────────────────────────────
-bool inKitchenA(int8_t x) { return x >= NVZ_L_START && x <  NET_X; }
-bool inKitchenB(int8_t x) { return x >  NET_X       && x <= NVZ_R_END; }
-
-bool inBoundsX(int8_t x)  { return x >= IN_X_MIN && x <= IN_X_MAX; }
-bool inBoundsY(int8_t y)  { return y >= IN_Y_MIN && y <= IN_Y_MAX; }
-
-bool atOutermostEdge(int8_t x, int8_t y) {
-  return x <= 0 || x >= CW - 1 || y <= 0 || y >= CH - 1;
-}
+bool inKitchenA(int8_t x) { return x >= NVZ_L_START && x <= NET_X - 1; }
+bool inKitchenB(int8_t x) { return x >= NET_X + 1   && x <= NVZ_R_END; }
 
 bool paddleCoversY_A(int8_t y) {
   return (y >= p1aY - PAD_HALF && y <= p1aY + PAD_HALF) ||
@@ -91,56 +48,79 @@ bool paddleCoversY_B(int8_t y) {
          (y >= p2bY - PAD_HALF && y <= p2bY + PAD_HALF);
 }
 
-// ── SECTION DETECTION & DEFLECTION ────────────────────────────
-int8_t sectionIndex(int8_t paddleCenterY, int8_t contactY) {
-  if (contactY <= paddleCenterY - 1) return 0;  // top
-  if (contactY >= paddleCenterY + 1) return 2;  // bot
-  return 1;                                      // mid
+// ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
+// top = center-1, mid = center, bot = center+1  (PAD_HALF == 1)
+int8_t sectionOf(int8_t centerY, int8_t y) {
+  if (y == centerY - PAD_HALF) return 0;  // top
+  if (y == centerY + PAD_HALF) return 2;  // bot
+  return 1;                                // mid
 }
 
-// Which paddle (A or B) actually contacted the ball; pass its center Y.
-void deflect(int8_t section) {
-  // Roll 0-99
-  uint8_t r = (uint8_t)(rand() % 100);
-  switch (section) {
-    case 0:  // top: 79% down, 20% straight, 1% up
-      if      (r < 79) bVY =  1;
-      else if (r < 99) bVY =  0;
-      else             bVY = -1;
-      break;
-    case 1:  // mid: 60% straight, 20% up, 20% down
-      if      (r < 60) bVY =  0;
-      else if (r < 80) bVY = -1;
-      else             bVY =  1;
-      break;
-    case 2:  // bot: 79% up, 20% straight, 1% down
-      if      (r < 79) bVY = -1;
-      else if (r < 99) bVY =  0;
-      else             bVY =  1;
-      break;
+void rollSmash(int16_t &vz0, uint8_t &vxnum) {
+  static const int16_t VZ_OPTS[3] = {8, 10, 12};
+  static const uint8_t VX_OPTS[2] = {2, 3};
+  vz0   = VZ_OPTS[random(0, 3)];
+  vxnum = VX_OPTS[random(0, 2)];
+}
+
+void applyHitType(uint8_t ht) {
+  if (ht == HT_SMASH) {
+    int16_t vz0; uint8_t vxnum;
+    rollSmash(vz0, vxnum);
+    bZ = H_SMASH; bVZ = vz0; bVXnum = vxnum; bVXden = VXDEN_SMASH;
+  } else if (ht == HT_LOB) {
+    bZ = H_LOB; bVZ = VZ0_LOB; bVXnum = VXNUM_LOB; bVXden = VXDEN_LOB;
+  } else { // HT_NORMAL (and default/unassigned)
+    bZ = H_NORMAL; bVZ = VZ0_NORMAL; bVXnum = VXNUM_NORMAL; bVXden = VXDEN_NORMAL;
+  }
+  bXAccum = 0;
+}
+
+// Fixed probabilities, independent of hit type. Y grows downward, so
+// "up" = -1, "down" = +1.
+void rollDeflection(int8_t section) {
+  uint8_t r = (uint8_t)random(0, 100);
+  if (section == 0) {        // top contact: high down / med straight / low(1%) up
+    bVY = (r < 70) ? 1 : (r < 99 ? 0 : -1);
+  } else if (section == 2) { // bot contact: high up / med straight / low(1%) down
+    bVY = (r < 70) ? -1 : (r < 99 ? 0 : 1);
+  } else {                   // mid contact: high straight / med up,down equally
+    bVY = (r < 50) ? 0 : (r < 75 ? -1 : 1);
   }
 }
 
-// ── BALL ───────────────────────────────────────────────────────
-void spawnBall() {
-  resetPosA();
-  resetPosB();
-  bX = CW / 2; bY = CH / 2;
-  bVX = (rSrvT == 0) ? 1 : -1;
-  bVY = 0;
-  bZ  = 0; bVZ = 0;
-  bBounceCnt = 0;
-  bMoveAccum = 0;
-  rPhase = RP_SERVE;
+void processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx) {
+  int8_t  section = sectionOf(centerY, ny);
+  uint8_t ht = HT_NORMAL;
+  if (hitterIdx >= 0 && hitterIdx < MAX_PLAYERS && P[hitterIdx].active) {
+    ht = P[hitterIdx].hitType[section];
+  }
+  applyHitType(ht);
+  rollDeflection(section);
+  bVXdir = (team == 0) ? 1 : -1;
+  bounces = 0;
+  lastBounceInKitchen = false;
+  ballLastHitTeam = team;
+  if      (rPhase == RP_SERVE)        rPhase = RP_FIRST_BOUNCE;
+  else if (rPhase == RP_FIRST_BOUNCE) rPhase = RP_FREE;
+  audio(F("HIT"));
+}
+
+// ── BALL COLOR STATE ─────────────────────────────────────────────
+char ballColorState() {
+  if (bounces >= 2) return 'R';
+  if (bounces == 1) return (bZ <= 0) ? 'W' : 'r';
+  if (bVZ >= 0 || bZ >= NET_THRESHOLD) return 'G';
+  return 'g';
 }
 
 // ── MATCH FLOW ─────────────────────────────────────────────────
 void startGame() {
   rSA = 0; rSB = 0; rSrv = 2; rSrvT = 0; undoTop = -1;
-  srvSlot   = 2;
-  srvUsed   = true;
+  srvSlot  = 2;       // canonical start: P2 occupies the right-side court
+  srvUsed  = true;    // game starts with only one serve for serving team
   rallyCount = 0;
-  swappedA  = false; swappedB = false;
+  swappedA = false; swappedB = false;
   mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
   pAx = BASELINE_A; pBx = BASELINE_B;
   aAtNet = false; bAtNet = false;
@@ -171,155 +151,106 @@ void applyMoves() {
 void tickBall() {
   applyMoves();
 
-  // ── Z physics ───────────────────────────────────────────────
-  bVZ -= GRAVITY;
-  bZ  += bVZ;
-
-  if (bZ <= GROUND_Z) {
-    bZ  = GROUND_Z;
-    bVZ = 0;
-    bBounceCnt++;
-
-    if (bBounceCnt == 1) {
-      // First bounce: fault if outside in-bounds
-      if (!inBoundsX(bX) || !inBoundsY(bY)) {
-        Serial.println(F("[FAULT] Bounced out of bounds"));
-        audio(F("FAULT_BOUNCE_OUT"));
-        resolvePt(rSrvT == 0 ? 1 : 0);
-        return;
-      }
-      audio(F("BOUNCE1"));
-      pGame(); return;
-    }
-
-    if (bBounceCnt >= 2) {
-      // Second bounce: fault if inside in-bounds (point over)
-      // also fault if outside (already would have been caught at first bounce,
-      // but guard anyway)
-      if (!inBoundsX(bX) || !inBoundsY(bY)) {
-        Serial.println(F("[FAULT] Bounced out of bounds"));
-        audio(F("FAULT_BOUNCE_OUT"));
-        resolvePt(rSrvT == 0 ? 1 : 0);
-      } else {
-        Serial.println(F("[FAULT] Second bounce - point over"));
-        audio(F("BOUNCE2"));
-        // Receiver of the ball loses: last hitter's team scored
-        resolvePt(bVX > 0 ? 0 : 1);
-      }
-      return;
-    }
-  }
-
-  // ── X movement (Lob is fractional: 3 cells per 4 ticks) ────
+  // X step - supports fractional speeds (Lob ~0.75/tick) and multi-cell
+  // steps (Smash 2-3/tick) via an accumulator.
   int8_t nx = bX;
-  if (bType == HIT_LOB) {
-    bMoveAccum++;
-    if (bMoveAccum >= LOB_BVX_DEN) bMoveAccum = 0;
-    if (bMoveAccum < LOB_BVX_NUM) {
-      nx += (bVX > 0) ? 1 : -1;
-    }
-  } else {
-    nx += bVX;
+  bXAccum += (int8_t)bVXnum;
+  while (bXAccum >= (int8_t)bVXden) {
+    bXAccum -= (int8_t)bVXden;
+    nx += bVXdir;
   }
 
   int8_t ny = bY + bVY;
 
-  // ── Y boundary (out-zone Y walls bounce) ───────────────────
-  if (ny < 0)   { ny = 0;      bVY =  1; }
-  if (ny >= CH) { ny = CH - 1; bVY = -1; }
+  bVZ -= GRAVITY;
+  int16_t newZ = bZ + bVZ;
 
-  // ── Outermost edge: unreachable ─────────────────────────────
-  if (atOutermostEdge(nx, ny)) {
-    Serial.println(F("[FAULT] Ball reached edge - unreachable"));
-    audio(F("FAULT_EDGE"));
-    resolvePt(bVX > 0 ? 1 : 0);
+  // Net collision: only relevant the tick the ball actually crosses NET_X
+  if ((bVXdir ==  1 && nx >= NET_X && bX < NET_X) ||
+      (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
+    if (newZ < NET_THRESHOLD) {
+      Serial.println(F("[FAULT] Hit net"));
+      audio(F("FAULT_NET"));
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      return;
+    }
+  }
+
+  // Y outermost boundary reached while still airborne & unreturned = fault
+  if (ny < 0 || ny >= CH) {
+    Serial.println(F("[FAULT] Unreachable - Y boundary"));
+    resolvePt(ballLastHitTeam == 0 ? 1 : 0);
     return;
   }
 
-  // ── Net check at NET_X crossing ─────────────────────────────
-  bool crossesNet = (bVX > 0 && nx >= NET_X && bX < NET_X) ||
-                    (bVX < 0 && nx <= NET_X && bX > NET_X);
-  if (crossesNet && bZ < NET_CLEAR_Z) {
-    Serial.println(F("[FAULT] Hit net (Z too low)"));
-    audio(F("FAULT_NET"));
-    resolvePt(bVX > 0 ? 1 : 0);
-    return;
-  }
-
-  // ── Team A paddle zone ──────────────────────────────────────
-  if (bVX < 0 && nx <= pAx && bX > pAx) {
+  // Team A paddle zone. Reach extends from the baseline all the way out
+  // to the grid edge when not at net, so a deep ball is chaseable instead
+  // of an instant fault the moment it crosses the baseline.
+  if (bVXdir == -1 && nx <= pAx) {
     if (paddleCoversY_A(ny)) {
-      // Kitchen volley fault: in NVZ AND ball hasn't bounced yet
-      if (inKitchenA(pAx) && bBounceCnt == 0) {
+      if (inKitchenA(pAx) && bZ > 0 && !lastBounceInKitchen) {
         Serial.println(F("[FAULT] Kitchen volley - Team A"));
-        audio(F("FAULT_NVZ"));
         resolvePt(1); return;
       }
-      // Two-bounce rule: must let ball bounce once after serve
-      if (rPhase == RP_FIRST_BOUNCE && bBounceCnt == 0) {
+      if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
         Serial.println(F("[FAULT] Two-bounce violated - Team A"));
-        audio(F("FAULT_2BOUNCE"));
         resolvePt(1); return;
       }
-
-      // Determine which paddle (a=P1, b=P2) was contacted and section
-      bool   usedA  = (ny >= p1aY - PAD_HALF && ny <= p1aY + PAD_HALF);
-      int8_t center = usedA ? p1aY : p1bY;
-      int8_t sec    = sectionIndex(center, ny);
-
-      // Determine hit type from player's section assignment
-      int8_t pi     = usedA ? T[selA].p1 : T[selA].p2;
-      HitType ht    = (pi >= 0 && P[pi].active) ? P[pi].section[sec] : HIT_NORMAL;
-
-      bVX = 1; nx = pAx + 1;
-      deflect(sec);
-      launchBall(ht);
-
-      if      (rPhase == RP_SERVE)        rPhase = RP_FIRST_BOUNCE;
-      else if (rPhase == RP_FIRST_BOUNCE) rPhase = RP_FREE;
-      audio(F("HIT"));
-    } else {
-      resolvePt(1); return;
+      bool onP1a   = (ny >= p1aY - PAD_HALF && ny <= p1aY + PAD_HALF);
+      int8_t centerY   = onP1a ? p1aY : p1bY;
+      int8_t hitterIdx = onP1a ? T[selA].p1 : T[selA].p2;
+      processHit(0, centerY, ny, hitterIdx);
+      nx = pAx + 1;
     }
   }
 
-  // ── Team B paddle zone ──────────────────────────────────────
-  if (bVX > 0 && nx >= pBx && bX < pBx) {
+  // Team B paddle zone (mirrors A)
+  if (bVXdir == 1 && nx >= pBx) {
     if (paddleCoversY_B(ny)) {
-      if (inKitchenB(pBx) && bBounceCnt == 0) {
+      if (inKitchenB(pBx) && bZ > 0 && !lastBounceInKitchen) {
         Serial.println(F("[FAULT] Kitchen volley - Team B"));
-        audio(F("FAULT_NVZ"));
         resolvePt(0); return;
       }
-      if (rPhase == RP_FIRST_BOUNCE && bBounceCnt == 0) {
+      if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
         Serial.println(F("[FAULT] Two-bounce violated - Team B"));
-        audio(F("FAULT_2BOUNCE"));
         resolvePt(0); return;
       }
-
-      bool   usedA  = (ny >= p2aY - PAD_HALF && ny <= p2aY + PAD_HALF);
-      int8_t center = usedA ? p2aY : p2bY;
-      int8_t sec    = sectionIndex(center, ny);
-
-      int8_t pi     = usedA ? T[selB].p1 : T[selB].p2;
-      HitType ht    = (pi >= 0 && P[pi].active) ? P[pi].section[sec] : HIT_NORMAL;
-
-      bVX = -1; nx = pBx - 1;
-      deflect(sec);
-      launchBall(ht);
-
-      if (rPhase == RP_FIRST_BOUNCE) rPhase = RP_FREE;
-      audio(F("HIT"));
-    } else {
-      resolvePt(0); return;
+      bool onP2a   = (ny >= p2aY - PAD_HALF && ny <= p2aY + PAD_HALF);
+      int8_t centerY   = onP2a ? p2aY : p2bY;
+      int8_t hitterIdx = onP2a ? T[selB].p1 : T[selB].p2;
+      processHit(1, centerY, ny, hitterIdx);
+      nx = pBx - 1;
     }
   }
 
-  // ── Out-of-court X (past baselines) ─────────────────────────
-  if (nx < 0)      { resolvePt(1); return; }
-  if (nx >= CW)    { resolvePt(0); return; }
+  // X outermost boundary reached while still airborne & unreturned = fault
+  if (nx < 0 || nx >= CW) {
+    Serial.println(F("[FAULT] Unreachable - X boundary"));
+    resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+    return;
+  }
 
-  bX = nx; bY = ny;
+  // Bounce detection (Z = 0)
+  if (newZ <= 0 && bVZ < 0) {
+    bounces++;
+    bool inX = (nx >= BASELINE_A && nx <= BASELINE_B);
+    bool inY = (ny >= Y_IN_MIN  && ny <= Y_IN_MAX);
+    if (bounces == 1) lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);
+    if (!inX || !inY) {
+      Serial.println(F("[FAULT] Landed out of bounds"));
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      return;
+    }
+    if (bounces >= 2) {
+      Serial.println(F("[FAULT] Second bounce"));
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      return;
+    }
+    newZ = 0;
+    bVZ  = BOUNCE_REBOUND_VZ;
+  }
+
+  bX = nx; bY = ny; bZ = newZ;
   pGame();
 }
 
@@ -343,26 +274,34 @@ void resolvePt(uint8_t rallyWinner) {
   if (rallyWinner == rSrvT) {
     if (rSrvT == 0) rSA = (uint8_t)ALU_add(rSA, 1);
     else            rSB = (uint8_t)ALU_add(rSB, 1);
-    mPts[rSrvT][srvSlot - 1]++;
+
+    mPts[rSrvT][srvSlot - 1]++;   // credit the actual serving player
+
     if (rSrvT == 0) swappedA = !swappedA;
     else            swappedB = !swappedB;
+
     bool win = ALU_win(rSA, rSB);
     setFlags(rSrvT == 0 ? rSA : rSB, win);
     audio(F("POINT")); pScore();
     if (win) { gRun = false; endMatch(rSrvT); return; }
   } else {
+    // Receiving team wins the rally
     if (!srvUsed) {
+      // First server of this stint lost -> second server steps up, same team.
       srvUsed = true;
       rSrv    = 2;
       srvSlot = (srvSlot == 1) ? 2 : 1;
       setFlags(0, false);
       audio(F("SECOND_SERVER"));
     } else {
-      rSrvT   = (rSrvT == 0) ? 1 : 0;
-      rSrv    = 1;
+      // Second server (or game-start single) lost -> side-out.
+      // srvSlot is re-derived from position: whichever roster player the new
+      // serving team currently has in the right-side court serves first.
+      rSrvT = (rSrvT == 0) ? 1 : 0;
+      rSrv  = 1;
       if (rSrvT == 0) srvSlot = swappedA ? 1 : 2;
       else            srvSlot = swappedB ? 1 : 2;
-      srvUsed = false;
+      srvUsed = false;   // new team gets both servers
       setFlags(0, false);
       audio(F("SIDE_OUT"));
     }
@@ -376,6 +315,7 @@ void endMatch(uint8_t wt) {
   int8_t wti = (wt == 0) ? selA : selB;
   int8_t lti = (wt == 0) ? selB : selA;
   T[wti].wins++; T[lti].losses++;
+
   for (int t = 0; t < 2; t++) {
     int8_t ti = (t == 0) ? selA : selB;
     for (int s = 0; s < 2; s++) {
@@ -386,6 +326,7 @@ void endMatch(uint8_t wt) {
       if (mPts[t][s] > P[pi].highScore) P[pi].highScore = mPts[t][s];
     }
   }
+
   H[histHead].valid = true;
   strncpy(H[histHead].tA, T[selA].name, NAME_LEN);
   strncpy(H[histHead].tB, T[selB].name, NAME_LEN);
@@ -393,6 +334,7 @@ void endMatch(uint8_t wt) {
   H[histHead].rallyCnt = rallyCount;
   histHead = (histHead + 1) % MAX_HIST;
   if (histCnt < MAX_HIST) histCnt++;
+
   saveAll();
   fOV = true; pFlags();
   audio(F("WIN"));
