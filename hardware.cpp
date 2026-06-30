@@ -156,7 +156,6 @@ void tftLoading(const __FlashStringHelper* msg) {
 }
 
 // ── TEXT-ENTRY PROMPT ──────────────────────────────────────────
-// Shows the field being typed plus what's been entered so far.
 void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextSize(1);
@@ -166,22 +165,42 @@ void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(4, 54);
   tft.print(current);
-  tft.print('_');             // cursor blink stand-in
+  tft.print('_');
   tft.setCursor(4, 100);
   tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
   tft.print(F("Type, E=Confirm"));
 }
 
-// ── SHORT-LIVED WARNING/INFO FLASH ─────────────────────────────
-// Same shape as tftLoading but for [!] style messages.
+// ── 3-SECOND INFO FLASH ─────────────────────────────────────────
+// Blocks for a fixed window, then returns. Caller is responsible
+// for re-rendering the real screen afterward.
 void tftMessage(const __FlashStringHelper* msg) {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextSize(1);
   tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
   tft.setCursor(4, 56);
   tft.print(msg);
-  delay(800);   // brief hold so it's actually readable before redraw
+  delay(3000);
 }
+
+// ── YES/NO CONFIRM SCREEN ───────────────────────────────────────
+// Draws and returns immediately - it does NOT wait internally.
+// The state machine (ST_DEL_CONF / ST_RST_CONF) handles the actual
+// E/B input on the next decode() call, same as today.
+void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextSize(1);
+  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
+  tft.setCursor(4, 40);
+  tft.print(title);
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(4, 54);
+  tft.print(line2);
+  tft.setCursor(4, 100);
+  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
+  tft.print(F("E=Yes  B=No"));
+}
+
 
 // ── AUDIO ──────────────────────────────────────────────────────
 void audio(const __FlashStringHelper* e) {

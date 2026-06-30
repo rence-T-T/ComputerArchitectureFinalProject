@@ -14,6 +14,7 @@ void tftDrawDetail(const char* title, const char** lines, int8_t count, const ch
 void tftLoading(const __FlashStringHelper* msg);
 void tftPrompt(const __FlashStringHelper* label, const char* current);
 void tftMessage(const __FlashStringHelper* msg);
+void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2);
 
 // ── AUDIO ──────────────────────────────────────────────────────
 // Swap body with DFPlayer serial command when moving to hardware.
