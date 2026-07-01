@@ -7,10 +7,13 @@
 //         SDA(MOSI)->11  SCK->13  LED->5V  (hardware SPI on the Uno)
 Adafruit_ST7735 tft(TFT_CS, TFT_DC, TFT_RST);
 
-static const int16_t COURT_X0 = (128 - CW * 2) / 2;   // = 4
-static const int16_t COURT_Y0 = 14;
-static const int16_t COURT_W  = CW * 2;               // = 120
-static const int16_t COURT_H  = CH * 2;               // = 44
+// ── COURT RENDER SCALE ─────────────────────────────────────────
+static const int16_t SX   = 2;              // X scale - fills 120/128px, keep
+static const int16_t SY   = 4;              // Y scale - expanded to fill ~88px
+static const int16_t CX0  = (128 - CW * SX) / 2;  // = 4
+static const int16_t CY0  = 14;
+static const int16_t CWpx = CW * SX;        // 120
+static const int16_t CHpx = CH * SY;        // 88
 
 void tftInit() {
   tft.initR(INITR_144GREENTAB);
@@ -30,7 +33,9 @@ void tftSplash(const char* line1, const char* line2) {
 }
 
 void tftDrawGame() {
-  // Header: score + server indicator
+  tft.fillScreen(ST77XX_BLACK);
+
+  // Header
   tft.setTextSize(1);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(2, 2);
@@ -38,62 +43,89 @@ void tftDrawGame() {
   snprintf(buf, sizeof(buf), "A:%02d S%d B:%02d", rSA, rSrv, rSB);
   tft.print(buf);
 
-  // Court background
-  tft.fillRect(COURT_X0, COURT_Y0, COURT_W, COURT_H, ST77XX_BLACK);
+  // Inbounds pixel region - used by every line below
+  int16_t ibx = CX0 + BASELINE_A  * SX;
+  int16_t iby = CY0 + Y_IN_MIN    * SY;
+  int16_t ibw = (BASELINE_B - BASELINE_A + 1) * SX;
+  int16_t ibh = (Y_IN_MAX   - Y_IN_MIN   + 1) * SY;
 
-  // Outer (out-zone) boundary - dim
-  tft.drawRect(COURT_X0, COURT_Y0, COURT_W, COURT_H, tft.color565(50, 50, 50));
+  // Outer out-zone boundary
+  tft.drawRect(CX0, CY0, CWpx, CHpx, tft.color565(50, 50, 50));
 
-  // Inner in-bounds boundary - bright
-  int16_t ibx = COURT_X0 + BASELINE_A * 2;
-  int16_t iby = COURT_Y0 + Y_IN_MIN * 2;
-  int16_t ibw = (BASELINE_B - BASELINE_A + 1) * 2;
-  int16_t ibh = (Y_IN_MAX - Y_IN_MIN + 1) * 2;
+  // Inner in-bounds boundary
   tft.drawRect(ibx, iby, ibw, ibh, ST77XX_WHITE);
 
-  // Net
-  int16_t netX = COURT_X0 + NET_X * 2;
-  tft.drawFastVLine(netX, COURT_Y0, COURT_H, ST77XX_WHITE);
+  // Net - inbounds only, not through out zone
+  tft.drawFastVLine(CX0 + NET_X * SX, iby, ibh, ST77XX_WHITE);
 
-  // Kitchen lines
-  int16_t kL = COURT_X0 + NVZ_L_START * 2;
-  int16_t kR = COURT_X0 + NVZ_R_END   * 2;
-  tft.drawFastVLine(kL, COURT_Y0, COURT_H, ST77XX_CYAN);
-  tft.drawFastVLine(kR, COURT_Y0, COURT_H, ST77XX_CYAN);
+  // Kitchen lines - inbounds only
+  tft.drawFastVLine(CX0 + NVZ_L_START * SX, iby, ibh, ST77XX_CYAN);
+  tft.drawFastVLine(CX0 + NVZ_R_END   * SX, iby, ibh, ST77XX_CYAN);
 
-  // Paddles (team A = blue, team B = orange)
-  tft.fillRect(COURT_X0 + pAx * 2, COURT_Y0 + (p1aY - PAD_HALF) * 2, 2, 6, ST77XX_BLUE);
-  tft.fillRect(COURT_X0 + pAx * 2, COURT_Y0 + (p1bY - PAD_HALF) * 2, 2, 6, ST77XX_BLUE);
-  tft.fillRect(COURT_X0 + pBx * 2, COURT_Y0 + (p2aY - PAD_HALF) * 2, 2, 6, ST77XX_ORANGE);
-  tft.fillRect(COURT_X0 + pBx * 2, COURT_Y0 + (p2bY - PAD_HALF) * 2, 2, 6, ST77XX_ORANGE);
+  // Service centerline - left side (baseline to kitchen), right side (kitchen to baseline)
+  // skips the kitchen/NVZ area as per real pickleball court markings
+  int16_t clineY = CY0 + ((Y_IN_MIN + Y_IN_MAX) * SY) / 2 + 2;
+  int16_t clineColor = tft.color565(120, 120, 120);
+  tft.drawFastHLine(
+    CX0 + BASELINE_A   * SX, clineY,
+    (NVZ_L_START - BASELINE_A) * SX, clineColor);
+  tft.drawFastHLine(
+    CX0 + NVZ_R_END    * SX, clineY,
+    (BASELINE_B - NVZ_R_END + 1) * SX, clineColor);
 
-  // Ball - color keyed to its Z/bounce state
+  // ── PADDLES ─────────────────────────────────────────────────
+  // 4 distinct player colors
+  uint16_t colA1 = ST77XX_BLUE;
+  uint16_t colA2 = tft.color565(0, 180, 255);   // sky blue
+  uint16_t colB1 = ST77XX_RED;
+  uint16_t colB2 = ST77XX_YELLOW;
+
+  // Each paddle is 3 cells tall (PAD_HALF=1 so top/mid/bot = 3 rows).
+  // Section divider lines are drawn in white between each cell.
+  int16_t padH = (PAD_HALF * 2 + 1) * SY;       // 3 * 4 = 12px
+
+  auto drawPaddle = [&](int8_t cx, int8_t centerY, uint16_t color) {
+    int16_t px = CX0 + cx      * SX;
+    int16_t py = CY0 + (centerY - PAD_HALF) * SY;
+    tft.fillRect(px, py, SX, padH, color);
+    // divider between top and mid section
+    tft.drawFastHLine(px, py + SY,       SX, ST77XX_WHITE);
+    // divider between mid and bot section
+    tft.drawFastHLine(px, py + SY * 2,   SX, ST77XX_WHITE);
+  };
+
+  drawPaddle(pAx, p1aY, colA1);
+  drawPaddle(pAx, p1bY, colA2);
+  drawPaddle(pBx, p2aY, colB1);
+  drawPaddle(pBx, p2bY, colB2);
+
+  // Ball
   char cs = ballColorState();
   uint16_t ballColor;
   switch (cs) {
-    case 'G': ballColor = ST77XX_GREEN;               break;
+    case 'G': ballColor = ST77XX_GREEN;                break;
     case 'g': ballColor = tft.color565(150, 255, 150); break;
-    case 'W': ballColor = ST77XX_WHITE;               break;
+    case 'W': ballColor = ST77XX_WHITE;                break;
     case 'r': ballColor = tft.color565(255, 150, 150); break;
-    default:  ballColor = ST77XX_RED;                 break; // 'R'
+    default:  ballColor = ST77XX_RED;                  break;
   }
-  tft.fillRect(COURT_X0 + bX * 2 - 1, COURT_Y0 + bY * 2 - 1, 3, 3, ballColor);
+  tft.fillRect(CX0 + bX * SX - 1, CY0 + bY * SY - 1, 3, 3, ballColor);
 
-  // Footer: phase + rally count
+  // Footer - anchored just below court
+  int16_t fy = CY0 + CHpx + 2;
+  tft.drawFastHLine(0, fy - 1, 128, tft.color565(60, 60, 60));
   const char* ph;
   if      (rPhase == RP_SERVE)        ph = "SERVE";
   else if (rPhase == RP_FIRST_BOUNCE) ph = "MUST BOUNCE";
   else                                ph = "FREE PLAY";
-  tft.fillRect(0, 60, 128, 16, ST77XX_BLACK);
-  tft.setCursor(2, 62);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(2, fy);
   tft.print(ph);
-  tft.setCursor(2, 72);
+  tft.setCursor(2, fy + 10);
   char buf2[22];
   snprintf(buf2, sizeof(buf2), "Rally:%u Z:%d", rallyCount, (int)bZ);
   tft.print(buf2);
 }
-
 // ── GENERIC MENU LIST ────────────────────────────────────────────
 // 8px font rows: title at y=2, list starts y=16, ~10px per row,
 // footer pinned at y=118 (just above bottom edge).

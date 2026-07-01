@@ -12,6 +12,8 @@
 #define BASELINE_B  (CW - 1 - OUT_HALF) // in-bounds far baseline (X)
 #define NETPOS_A    (NET_X - 2)
 #define NETPOS_B    (NET_X + 2)
+#define READY_A     (BASELINE_A + 10)   // default paddle X: 10 cells in from baseline
+#define READY_B     (BASELINE_B - 10)
 #define Y_IN_MIN     OUT_HALF           // in-bounds top edge (Y)
 #define Y_IN_MAX    (CH - 1 - OUT_HALF) // in-bounds bottom edge (Y)
 #define PAD_HALF     1

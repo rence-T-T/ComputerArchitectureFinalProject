@@ -6,13 +6,13 @@
 
 // ── POSITIONING ────────────────────────────────────────────────
 void resetPosA() {
-  if (!swappedA) { p1aY = 2; p1bY = 6; }
-  else           { p1aY = 6; p1bY = 2; }
+  if (!swappedA) { p1aY = 7; p1bY = 14; }
+  else           { p1aY = 14; p1bY = 7; }
 }
 
 void resetPosB() {
-  if (!swappedB) { p2aY = 6; p2bY = 2; }
-  else           { p2aY = 2; p2bY = 6; }
+  if (!swappedB) { p2aY = 14; p2bY = 7; }
+  else           { p2aY = 7;  p2bY = 14; }
 }
 
 // ── BALL ───────────────────────────────────────────────────────
@@ -122,7 +122,7 @@ void startGame() {
   rallyCount = 0;
   swappedA = false; swappedB = false;
   mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
-  pAx = BASELINE_A; pBx = BASELINE_B;
+  pAx = READY_A; pBx = READY_B;
   aAtNet = false; bAtNet = false;
   qP1a = qP1b = qP2a = qP2b = 0;
   qANetPend = qBNetPend = false;

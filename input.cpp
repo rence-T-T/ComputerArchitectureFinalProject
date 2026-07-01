@@ -303,7 +303,7 @@ void execRstConf(uint8_t op) {
     srvUsed  = true;
     rallyCount = 0;
     mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
-    pAx = BASELINE_A; pBx = BASELINE_B;
+    pAx = READY_A; pBx = READY_B;
     aAtNet = false; bAtNet = false;
     gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
