@@ -13,8 +13,7 @@ void spawnBall();
 // ── COURT GEOMETRY ─────────────────────────────────────────────
 bool inKitchenA(int8_t x);
 bool inKitchenB(int8_t x);
-bool paddleCoversY_A(int8_t y);
-bool paddleCoversY_B(int8_t y);
+bool paddleCoversY(int8_t centerY, int8_t y);
 
 // ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
 int8_t sectionOf(int8_t centerY, int8_t y);

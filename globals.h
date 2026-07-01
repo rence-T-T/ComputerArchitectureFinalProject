@@ -49,14 +49,14 @@ extern char    tmpTN[NAME_LEN], tmpP1[NAME_LEN];
 // ── PADDLES ────────────────────────────────────────────────────
 extern int8_t p1aY, p1bY;
 extern int8_t p2aY, p2bY;
-extern int8_t pAx;
-extern int8_t pBx;
-extern bool   aAtNet, bAtNet;
+extern int8_t p1aX, p1bX;
+extern int8_t p2aX, p2bX;
 
 // ── QUEUED MOVES (buffered per tick) ───────────────────────────
-extern int8_t qP1a, qP1b;
-extern int8_t qP2a, qP2b;
-extern bool   qANetPend, qBNetPend;
+extern int8_t qP1aY, qP1bY;
+extern int8_t qP2aY, qP2bY;
+extern int8_t qP1aX, qP1bX;
+extern int8_t qP2aX, qP2bX;
 
 // ── BALL: X/Y (cells) ──────────────────────────────────────────
 extern int8_t  bX, bY;

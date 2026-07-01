@@ -6,11 +6,15 @@
 
 // ── POSITIONING ────────────────────────────────────────────────
 void resetPosA() {
+  p1aX = READY_A;
+  p1bX = READY_A;
   if (!swappedA) { p1aY = 7; p1bY = 14; }
   else           { p1aY = 14; p1bY = 7; }
 }
 
 void resetPosB() {
+  p2aX = READY_B;
+  p2bX = READY_B;
   if (!swappedB) { p2aY = 14; p2bY = 7; }
   else           { p2aY = 7;  p2bY = 14; }
 }
@@ -38,14 +42,8 @@ void spawnBall() {
 bool inKitchenA(int8_t x) { return x >= NVZ_L_START && x <= NET_X - 1; }
 bool inKitchenB(int8_t x) { return x >= NET_X + 1   && x <= NVZ_R_END; }
 
-bool paddleCoversY_A(int8_t y) {
-  return (y >= p1aY - PAD_HALF && y <= p1aY + PAD_HALF) ||
-         (y >= p1bY - PAD_HALF && y <= p1bY + PAD_HALF);
-}
-
-bool paddleCoversY_B(int8_t y) {
-  return (y >= p2aY - PAD_HALF && y <= p2aY + PAD_HALF) ||
-         (y >= p2bY - PAD_HALF && y <= p2bY + PAD_HALF);
+bool paddleCoversY(int8_t centerY, int8_t y) {
+  return (y >= centerY - PAD_HALF && y <= centerY + PAD_HALF);
 }
 
 // ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
@@ -122,10 +120,8 @@ void startGame() {
   rallyCount = 0;
   swappedA = false; swappedB = false;
   mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
-  pAx = READY_A; pBx = READY_B;
-  aAtNet = false; bAtNet = false;
-  qP1a = qP1b = qP2a = qP2b = 0;
-  qANetPend = qBNetPend = false;
+  qP1aY = qP1bY = qP2aY = qP2bY = 0;
+  qP1aX = qP1bX = qP2aX = qP2bX = 0;
   gRun = true; lastTick = millis();
   st = ST_GAME;
   setFlags(0, false);
@@ -138,14 +134,18 @@ void applyMoves() {
   auto clamp = [](int8_t v, int8_t lo, int8_t hi) -> int8_t {
     return v < lo ? lo : (v > hi ? hi : v);
   };
-  p1aY = clamp(p1aY + qP1a, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
-  p1bY = clamp(p1bY + qP1b, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
-  p2aY = clamp(p2aY + qP2a, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
-  p2bY = clamp(p2bY + qP2b, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
-  if (qANetPend) { aAtNet = !aAtNet; pAx = aAtNet ? NETPOS_A : BASELINE_A; }
-  if (qBNetPend) { bAtNet = !bAtNet; pBx = bAtNet ? NETPOS_B : BASELINE_B; }
-  qP1a = qP1b = qP2a = qP2b = 0;
-  qANetPend = qBNetPend = false;
+  p1aY = clamp(p1aY + qP1aY, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
+  p1bY = clamp(p1bY + qP1bY, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
+  p2aY = clamp(p2aY + qP2aY, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
+  p2bY = clamp(p2bY + qP2bY, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
+
+  p1aX = clamp(p1aX + qP1aX, BASELINE_A, (int8_t)(NET_X - 1));
+  p1bX = clamp(p1bX + qP1bX, BASELINE_A, (int8_t)(NET_X - 1));
+  p2aX = clamp(p2aX + qP2aX, (int8_t)(NET_X + 1), BASELINE_B);
+  p2bX = clamp(p2bX + qP2bX, (int8_t)(NET_X + 1), BASELINE_B);
+
+  qP1aY = qP1bY = qP2aY = qP2bY = 0;
+  qP1aX = qP1bX = qP2aX = qP2bX = 0;
 }
 
 void tickBall() {
@@ -183,43 +183,58 @@ void tickBall() {
     return;
   }
 
-  // Team A paddle zone. Reach extends from the baseline all the way out
-  // to the grid edge when not at net, so a deep ball is chaseable instead
-  // of an instant fault the moment it crosses the baseline.
-  if (bVXdir == -1 && nx <= pAx) {
-    if (paddleCoversY_A(ny)) {
-      if (inKitchenA(pAx) && bZ > 0 && !lastBounceInKitchen) {
-        Serial.println(F("[FAULT] Kitchen volley - Team A"));
-        resolvePt(1); return;
+  // Team A paddle zone - each paddle has its own X now, so check whichever
+  // one the ball reaches first (larger X = closer to net = hit first).
+  if (bVXdir == -1) {
+    int8_t idxOrder[2] = { 0, 1 };            // 0=p1a, 1=p1b
+    if (p1bX > p1aX) { idxOrder[0] = 1; idxOrder[1] = 0; }
+
+    for (int8_t k = 0; k < 2; k++) {
+      bool   isA = (idxOrder[k] == 0);
+      int8_t px  = isA ? p1aX : p1bX;
+      int8_t py  = isA ? p1aY : p1bY;
+
+      if (nx <= px && paddleCoversY(py, ny)) {
+        if (inKitchenA(px) && bZ > 0 && !lastBounceInKitchen) {
+          Serial.println(F("[FAULT] Kitchen volley - Team A"));
+          resolvePt(1); return;
+        }
+        if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
+          Serial.println(F("[FAULT] Two-bounce violated - Team A"));
+          resolvePt(1); return;
+        }
+        int8_t hitterIdx = isA ? T[selA].p1 : T[selA].p2;
+        processHit(0, py, ny, hitterIdx);
+        nx = px + 1;
+        break;
       }
-      if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-        Serial.println(F("[FAULT] Two-bounce violated - Team A"));
-        resolvePt(1); return;
-      }
-      bool onP1a   = (ny >= p1aY - PAD_HALF && ny <= p1aY + PAD_HALF);
-      int8_t centerY   = onP1a ? p1aY : p1bY;
-      int8_t hitterIdx = onP1a ? T[selA].p1 : T[selA].p2;
-      processHit(0, centerY, ny, hitterIdx);
-      nx = pAx + 1;
     }
   }
 
   // Team B paddle zone (mirrors A)
-  if (bVXdir == 1 && nx >= pBx) {
-    if (paddleCoversY_B(ny)) {
-      if (inKitchenB(pBx) && bZ > 0 && !lastBounceInKitchen) {
-        Serial.println(F("[FAULT] Kitchen volley - Team B"));
-        resolvePt(0); return;
+  if (bVXdir == 1) {
+    int8_t idxOrder[2] = { 0, 1 };            // 0=p2a, 1=p2b
+    if (p2bX < p2aX) { idxOrder[0] = 1; idxOrder[1] = 0; }
+
+    for (int8_t k = 0; k < 2; k++) {
+      bool   isA = (idxOrder[k] == 0);
+      int8_t px  = isA ? p2aX : p2bX;
+      int8_t py  = isA ? p2aY : p2bY;
+
+      if (nx >= px && paddleCoversY(py, ny)) {
+        if (inKitchenB(px) && bZ > 0 && !lastBounceInKitchen) {
+          Serial.println(F("[FAULT] Kitchen volley - Team B"));
+          resolvePt(0); return;
+        }
+        if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
+          Serial.println(F("[FAULT] Two-bounce violated - Team B"));
+          resolvePt(0); return;
+        }
+        int8_t hitterIdx = isA ? T[selB].p1 : T[selB].p2;
+        processHit(1, py, ny, hitterIdx);
+        nx = px - 1;
+        break;
       }
-      if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-        Serial.println(F("[FAULT] Two-bounce violated - Team B"));
-        resolvePt(0); return;
-      }
-      bool onP2a   = (ny >= p2aY - PAD_HALF && ny <= p2aY + PAD_HALF);
-      int8_t centerY   = onP2a ? p2aY : p2bY;
-      int8_t hitterIdx = onP2a ? T[selB].p1 : T[selB].p2;
-      processHit(1, centerY, ny, hitterIdx);
-      nx = pBx - 1;
     }
   }
 

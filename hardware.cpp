@@ -94,10 +94,10 @@ void tftDrawGame() {
     tft.drawFastHLine(px, py + SY * 2,   SX, ST77XX_WHITE);
   };
 
-  drawPaddle(pAx, p1aY, colA1);
-  drawPaddle(pAx, p1bY, colA2);
-  drawPaddle(pBx, p2aY, colB1);
-  drawPaddle(pBx, p2bY, colB2);
+  drawPaddle(p1aX, p1aY, colA1);
+  drawPaddle(p1bX, p1bY, colA2);
+  drawPaddle(p2aX, p2aY, colB1);
+  drawPaddle(p2bX, p2bY, colB2);
 
   // Ball
   char cs = ballColorState();

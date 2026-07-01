@@ -48,14 +48,14 @@ char    tmpTN[NAME_LEN], tmpP1[NAME_LEN];
 // ── PADDLES ────────────────────────────────────────────────────
 int8_t p1aY = 2, p1bY = 6;
 int8_t p2aY = 6, p2bY = 2;
-int8_t pAx = BASELINE_A;
-int8_t pBx = BASELINE_B;
-bool   aAtNet = false, bAtNet = false;
+int8_t p1aX = READY_A, p1bX = READY_A;
+int8_t p2aX = READY_B, p2bX = READY_B;
 
 // ── QUEUED MOVES ───────────────────────────────────────────────
-int8_t qP1a = 0, qP1b = 0;
-int8_t qP2a = 0, qP2b = 0;
-bool   qANetPend = false, qBNetPend = false;
+int8_t qP1aY = 0, qP1bY = 0;
+int8_t qP2aY = 0, qP2bY = 0;
+int8_t qP1aX = 0, qP1bX = 0;
+int8_t qP2aX = 0, qP2bX = 0;
 
 // ── BALL: X/Y ──────────────────────────────────────────────────
 int8_t  bX, bY;

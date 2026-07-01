@@ -8,22 +8,32 @@
 
 // ── FETCH ──────────────────────────────────────────────────────
 uint8_t fetch(char c) {
-  if (c == 'u' || c == 'U') return OP_UND;
-  if (c == 'r' || c == 'R') return OP_RST;
+  if (c == 'z' || c == 'Z') return OP_UND;
+  if (c == 'x' || c == 'X') return OP_RST;
 
   if (st == ST_GAME) {
     switch (c) {
-      case 'w': case 'W': return OP_P1AU;
-      case 's': case 'S': return OP_P1AD;
-      case 'e': case 'E': return OP_P2AU;
-      case 'd': case 'D': return OP_P2AD;
-      case 'q': case 'Q': return OP_ANET;
-      case 'i': case 'I': return OP_P3AU;
-      case 'k': case 'K': return OP_P3AD;
-      case 'o': case 'O': return OP_P4AU;
-      case 'l': case 'L': return OP_P4AD;
-      case 'y': case 'Y': return OP_BNET;
-      default:             return OP_BAD;
+      case 'w': case 'W': return OP_P1A_U;
+      case 'a': case 'A': return OP_P1A_L;
+      case 's': case 'S': return OP_P1A_D;
+      case 'd': case 'D': return OP_P1A_R;
+
+      case 'f': case 'F': return OP_P1B_U;
+      case 'e': case 'E': return OP_P1B_L;
+      case 'r': case 'R': return OP_P1B_D;
+      case 't': case 'T': return OP_P1B_R;
+
+      case 'y': case 'Y': return OP_P2A_U;
+      case 'g': case 'G': return OP_P2A_L;
+      case 'h': case 'H': return OP_P2A_D;
+      case 'j': case 'J': return OP_P2A_R;
+
+      case 'k': case 'K': return OP_P2B_U;
+      case 'u': case 'U': return OP_P2B_L;
+      case 'i': case 'I': return OP_P2B_D;
+      case 'o': case 'O': return OP_P2B_R;
+
+      default: return OP_BAD;
     }
   }
 
@@ -277,16 +287,25 @@ void execSetB(uint8_t op) {
 
 void execGame(uint8_t op) {
   switch (op) {
-    case OP_P1AU: if (qP1a == 0) qP1a = -1; break;
-    case OP_P1AD: if (qP1a == 0) qP1a =  1; break;
-    case OP_P2AU: if (qP1b == 0) qP1b = -1; break;
-    case OP_P2AD: if (qP1b == 0) qP1b =  1; break;
-    case OP_ANET: if (!qANetPend) qANetPend = true; break;
-    case OP_P3AU: if (qP2a == 0) qP2a = -1; break;
-    case OP_P3AD: if (qP2a == 0) qP2a =  1; break;
-    case OP_P4AU: if (qP2b == 0) qP2b = -1; break;
-    case OP_P4AD: if (qP2b == 0) qP2b =  1; break;
-    case OP_BNET: if (!qBNetPend) qBNetPend = true; break;
+    case OP_P1A_U: if (qP1aY == 0) qP1aY = -1; break;
+    case OP_P1A_D: if (qP1aY == 0) qP1aY =  1; break;
+    case OP_P1A_L: if (qP1aX == 0) qP1aX = -1; break;
+    case OP_P1A_R: if (qP1aX == 0) qP1aX =  1; break;
+
+    case OP_P1B_U: if (qP1bY == 0) qP1bY = -1; break;
+    case OP_P1B_D: if (qP1bY == 0) qP1bY =  1; break;
+    case OP_P1B_L: if (qP1bX == 0) qP1bX = -1; break;
+    case OP_P1B_R: if (qP1bX == 0) qP1bX =  1; break;
+
+    case OP_P2A_U: if (qP2aY == 0) qP2aY = -1; break;
+    case OP_P2A_D: if (qP2aY == 0) qP2aY =  1; break;
+    case OP_P2A_L: if (qP2aX == 0) qP2aX = -1; break;
+    case OP_P2A_R: if (qP2aX == 0) qP2aX =  1; break;
+
+    case OP_P2B_U: if (qP2bY == 0) qP2bY = -1; break;
+    case OP_P2B_D: if (qP2bY == 0) qP2bY =  1; break;
+    case OP_P2B_L: if (qP2bX == 0) qP2bX = -1; break;
+    case OP_P2B_R: if (qP2bX == 0) qP2bX =  1; break;
     default: break;
   }
 }
@@ -303,8 +322,6 @@ void execRstConf(uint8_t op) {
     srvUsed  = true;
     rallyCount = 0;
     mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
-    pAx = READY_A; pBx = READY_B;
-    aAtNet = false; bAtNet = false;
     gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
     audio(F("RESET"));
