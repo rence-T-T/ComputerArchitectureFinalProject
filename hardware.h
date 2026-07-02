@@ -2,7 +2,11 @@
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
+#define _SS_MAX_RX_BUFF 16
+#include <SoftwareSerial.h>
+#include <DFPlayerMini_Fast.h>
 #include "config.h"
+
 
 // ── TFT (2.8" ST7789) ────────────────────────────────────────────
 extern Adafruit_ST7789 tft;
@@ -20,8 +24,8 @@ extern Adafruit_ST7789 tft;
 void tftInit();
 void tftSplash(const char* line1, const char* line2);
 void tftDrawGame();
-void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const char* footer);
-void tftDrawDetail(const char* title, const char** lines, int8_t count, const char* footer);
+void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footer);
+void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footer);
 void tftLoading(const __FlashStringHelper* msg);
 void tftPrompt(const __FlashStringHelper* label, const char* current);
 void tftMessage(const __FlashStringHelper* msg);
@@ -30,6 +34,10 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 // ── AUDIO ──────────────────────────────────────────────────────
 // Swap body with DFPlayer serial command when moving to hardware.
 void audio(const __FlashStringHelper* e);
+// ── DFPlayer Mini (audio) ────────────────────────────────────────
+extern SoftwareSerial dfSerial;
+extern DFPlayerMini_Fast dfPlayer;
+void dfInit();
 
 // ── 7-SEG SIMULATION ───────────────────────────────────────────
 // Swap body with 74HC595 shiftOut when moving to hardware.

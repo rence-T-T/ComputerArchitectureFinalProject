@@ -72,7 +72,7 @@
 #define MAX_HIST     5
 #define WIN_SCORE   11
 #define WIN_LEAD     2
-#define UNDO_DEPTH   3
+#define UNDO_DEPTH   2
 
 // ── OPCODES ────────────────────────────────────────────────────
 #define OP_UP   0x01

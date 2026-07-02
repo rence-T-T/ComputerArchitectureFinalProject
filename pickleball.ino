@@ -18,7 +18,7 @@
 // HARDWARE SWAP NOTES:
 //   pScore()      -> 74HC595 shiftOut
 //   pFlags()      -> MCP23017 digitalWrite
-//   audio()       -> DFPlayer serial command
+//   audio()       -> DFPlayer Mini via SoftwareSerial (D4/D5) 
 //   tftDrawGame() -> already real ST7735 draw calls (see hardware.cpp)
 //   saveAll/loadAll -> 24LC256 I2C EEPROM
 // ================================================================
@@ -46,6 +46,7 @@ void setup() {
   for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
   for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }
   loadAll();
+  dfInit();
   audio(F("BOOT"));
   pMenu();
 }

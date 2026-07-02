@@ -2,22 +2,29 @@
 #include "globals.h"
 #include "game.h"
 
+#ifndef DEBUG
+#define DEBUG 0
+#endif
+#if DEBUG
+  #define DBG(x) x
+#else
+  #define DBG(x)
+#endif
+
 // ── TFT (2.8" ST7789) ───────────────────────────────────────────
-// Wiring: VCC->5V  GND->GND  CS->10  RESET->8  A0(DC)->9
-//         SDA(MOSI)->11  SCK->13  LED->5V  (hardware SPI on the Uno)
 Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 
 // ── COURT RENDER SCALE ─────────────────────────────────────────
-static const int16_t SX   = 5;                      // X scale
-static const int16_t SY   = 8;                       // Y scale
-static const int16_t CX0  = (TFT_W - CW * SX) / 2;    // = 10
-static const int16_t CY0  = 34;                        // pushed down for bigger header
-static const int16_t CWpx = CW * SX;                  // 300
-static const int16_t CHpx = CH * SY;                  // 176
+static const int16_t SX   = 5;
+static const int16_t SY   = 8;
+static const int16_t CX0  = (TFT_W - CW * SX) / 2;
+static const int16_t CY0  = 34;
+static const int16_t CWpx = CW * SX;
+static const int16_t CHpx = CH * SY;
 
 void tftInit() {
-  tft.init(240, 320);        // native panel resolution
-  tft.setRotation(1);        // landscape -> 320x240
+  tft.init(240, 320);
+  tft.setRotation(1);
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextWrap(false);
 }
@@ -33,16 +40,14 @@ void tftSplash(const char* line1, const char* line2) {
 }
 
 void tftDrawGame() {
-  tft.startWrite();          // one continuous SPI transaction for the whole frame
-
+  tft.startWrite();
   tft.fillScreen(ST77XX_BLACK);
 
-  // Header
   tft.setTextSize(1);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(4, 4);
   char buf[22];
-  snprintf(buf, sizeof(buf), "A:%02d S%d B:%02d", rSA, rSrv, rSB);
+  snprintf_P(buf, sizeof(buf), PSTR("A:%02d S%d B:%02d"), rSA, rSrv, rSB);
   tft.print(buf);
   tft.drawFastHLine(0, 26, TFT_W, tft.color565(60, 60, 60));
 
@@ -94,24 +99,24 @@ void tftDrawGame() {
 
   int16_t fy = CY0 + CHpx + 6;
   tft.drawFastHLine(0, fy - 2, TFT_W, tft.color565(60, 60, 60));
-  const char* ph;
-  if      (rPhase == RP_SERVE)        ph = "SERVE";
-  else if (rPhase == RP_FIRST_BOUNCE) ph = "MUST BOUNCE";
-  else                                ph = "FREE PLAY";
+  const __FlashStringHelper* ph;
+  if      (rPhase == RP_SERVE)        ph = F("SERVE");
+  else if (rPhase == RP_FIRST_BOUNCE) ph = F("MUST BOUNCE");
+  else                                ph = F("FREE PLAY");
   tft.setTextSize(1);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(4, fy);
   tft.print(ph);
   tft.setCursor(4, fy + 10);
   char buf2[22];
-  snprintf(buf2, sizeof(buf2), "Rally:%u Z:%d", rallyCount, (int)bZ);
+  snprintf_P(buf2, sizeof(buf2), PSTR("Rally:%u Z:%d"), rallyCount, (int)bZ);
   tft.print(buf2);
 
   tft.endWrite();
 }
 
 // ── GENERIC MENU LIST ────────────────────────────────────────────
-void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const char* footer) {
+void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footer) {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextSize(2);
   tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
@@ -146,7 +151,7 @@ void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t sel
 }
 
 // ── GENERIC DETAIL / INFO SCREEN ──────────────────────────────────
-void tftDrawDetail(const char* title, const char** lines, int8_t count, const char* footer) {
+void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footer) {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextSize(2);
   tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
@@ -226,7 +231,39 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 
 // ── AUDIO ──────────────────────────────────────────────────────
 void audio(const __FlashStringHelper* e) {
-  Serial.print(F("[AUDIO] ")); Serial.println(e);
+  char buf[16];
+  strncpy_P(buf, (PGM_P)e, sizeof(buf) - 1);
+  buf[sizeof(buf) - 1] = '\0';
+
+  DBG(Serial.print(F("[AUDIO] ")));
+  DBG(Serial.println(buf));
+
+  uint8_t track = 0;
+  if      (!strcmp_P(buf, PSTR("BOOT")))          track = 1;
+  else if (!strcmp_P(buf, PSTR("MATCH_START")))   track = 2;
+  else if (!strcmp_P(buf, PSTR("HIT")))           track = 3;
+  else if (!strcmp_P(buf, PSTR("FAULT_NET")))     track = 4;
+  else if (!strcmp_P(buf, PSTR("POINT")))         track = 5;
+  else if (!strcmp_P(buf, PSTR("WIN")))           track = 6;
+  else if (!strcmp_P(buf, PSTR("SECOND_SERVER"))) track = 7;
+  else if (!strcmp_P(buf, PSTR("SIDE_OUT")))      track = 8;
+  else if (!strcmp_P(buf, PSTR("UNDO_FAIL")))     track = 9;
+  else if (!strcmp_P(buf, PSTR("UNDO")))          track = 10;
+  else if (!strcmp_P(buf, PSTR("RESET")))         track = 11;
+  else if (!strcmp_P(buf, PSTR("CONFIRM")))       track = 12;
+
+  if (track) dfPlayer.play(track);
+}
+
+// ── DFPlayer Mini ─────────────────────────────────────────────
+SoftwareSerial dfSerial(4, 5);
+DFPlayerMini_Fast dfPlayer;
+
+void dfInit() {
+  dfSerial.begin(9600);
+  dfPlayer.begin(dfSerial, /*ackFeedback=*/false);
+  DBG(Serial.println(F("[DFP] Ready")));
+  dfPlayer.volume(20);
 }
 
 // ── 7-SEG SIMULATION ───────────────────────────────────────────
