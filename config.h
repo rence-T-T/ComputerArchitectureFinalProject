@@ -34,6 +34,12 @@
 #define H_LOB     15
 #define H_SMASH    0
 
+#define H_SERVE     15   // launch height, same as Normal
+#define VXNUM_SERVE  1
+#define VXDEN_SERVE  1
+#define VZ0_SERVE_MIN  3
+#define VZ0_SERVE_MAX 12   // inclusive - full range verified in-bounds
+
 #define VZ0_NORMAL 18  // fixed
 #define VXNUM_NORMAL 1
 #define VXDEN_NORMAL 1

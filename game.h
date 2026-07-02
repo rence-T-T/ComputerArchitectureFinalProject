@@ -18,6 +18,7 @@ bool paddleCoversY(int8_t centerY, int8_t y);
 // ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
 int8_t sectionOf(int8_t centerY, int8_t y);
 void   rollSmash(int16_t &vz0, uint8_t &vxnum);
+void   rollServe(int16_t &vz0);   // <-- new
 void   applyHitType(uint8_t ht);
 void   rollDeflection(int8_t section);
 void   processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx);

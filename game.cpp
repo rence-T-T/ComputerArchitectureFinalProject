@@ -28,10 +28,12 @@ void spawnBall() {
   resetPosB();
   bX = CW / 2; bY = CH / 2;
   bVXdir = (rSrvT == 0) ? 1 : -1;
-  bVXnum = VXNUM_NORMAL; bVXden = VXDEN_NORMAL; bXAccum = 0;
+  bVXnum = VXNUM_SERVE; bVXden = VXDEN_SERVE; bXAccum = 0;
   bVY = 0;
-  bZ  = H_NORMAL;
-  bVZ = VZ0_NORMAL;
+  bZ  = H_SERVE;
+  int16_t vz0;
+  rollServe(vz0);
+  bVZ = vz0;
   bounces = 0;
   lastBounceInKitchen = false;
   ballLastHitTeam = rSrvT;
@@ -59,6 +61,10 @@ void rollSmash(int16_t &vz0, uint8_t &vxnum) {
   static const uint8_t VX_OPTS[2] = {2, 3};
   vz0   = VZ_OPTS[random(0, 3)];
   vxnum = VX_OPTS[random(0, 2)];
+}
+
+void rollServe(int16_t &vz0) {
+  vz0 = (int16_t)random(VZ0_SERVE_MIN, VZ0_SERVE_MAX + 1);  // random() upper bound is exclusive
 }
 
 void applyHitType(uint8_t ht) {
@@ -139,10 +145,10 @@ void applyMoves() {
   p2aY = clamp(p2aY + qP2aY, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
   p2bY = clamp(p2bY + qP2bY, PAD_HALF, (int8_t)(CH - 1 - PAD_HALF));
 
-  p1aX = clamp(p1aX + qP1aX, BASELINE_A, (int8_t)(NET_X - 1));
-  p1bX = clamp(p1bX + qP1bX, BASELINE_A, (int8_t)(NET_X - 1));
-  p2aX = clamp(p2aX + qP2aX, (int8_t)(NET_X + 1), BASELINE_B);
-  p2bX = clamp(p2bX + qP2bX, (int8_t)(NET_X + 1), BASELINE_B);
+  p1aX = clamp(p1aX + qP1aX, 0, (int8_t)(NET_X - 1));
+  p1bX = clamp(p1bX + qP1bX, 0, (int8_t)(NET_X - 1));
+  p2aX = clamp(p2aX + qP2aX, (int8_t)(NET_X + 1), (int8_t)(CW - 1));
+  p2bX = clamp(p2bX + qP2bX, (int8_t)(NET_X + 1), (int8_t)(CW - 1));
 
   qP1aY = qP1bY = qP2aY = qP2bY = 0;
   qP1aX = qP1bX = qP2aX = qP2bX = 0;
@@ -179,7 +185,7 @@ void tickBall() {
   // Y outermost boundary reached while still airborne & unreturned = fault
   if (ny < 0 || ny >= CH) {
     Serial.println(F("[FAULT] Unreachable - Y boundary"));
-    resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+    resolvePt(ballLastHitTeam);   // same fix as X boundary and second-bounce
     return;
   }
 
@@ -241,7 +247,7 @@ void tickBall() {
   // X outermost boundary reached while still airborne & unreturned = fault
   if (nx < 0 || nx >= CW) {
     Serial.println(F("[FAULT] Unreachable - X boundary"));
-    resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+    resolvePt(ballLastHitTeam);   // receiving side failed to intercept - point to whoever hit it last
     return;
   }
 
@@ -258,7 +264,7 @@ void tickBall() {
     }
     if (bounces >= 2) {
       Serial.println(F("[FAULT] Second bounce"));
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      resolvePt(ballLastHitTeam);   // team that hit it last wins the point - the OTHER team failed to return it
       return;
     }
     newZ = 0;
