@@ -55,12 +55,15 @@
 // ── TIMING ─────────────────────────────────────────────────────
 #define BALL_MS     1000UL
 
-// ── TFT (1.44" ST7735) ─────────────────────────────────────────
+// ── TFT (2.8" ST7789, no touch) ─────────────────────────────────
 #define TFT_CS   10
 #define TFT_RST   8
 #define TFT_DC    9
 // SDA->11 (MOSI) and SCK->13 are the Uno's fixed hardware SPI pins,
 // wired directly, no #define needed - the library uses them automatically.
+
+#define TFT_W   320   // landscape (rotation 1)
+#define TFT_H   240
 
 // ── LIMITS ─────────────────────────────────────────────────────
 #define MAX_TEAMS    5

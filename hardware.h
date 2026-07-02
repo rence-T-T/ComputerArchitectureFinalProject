@@ -1,11 +1,22 @@
 #pragma once
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_ST7735.h>
+#include <Adafruit_ST7789.h>
 #include "config.h"
 
-// ── TFT (1.44" ST7735) ─────────────────────────────────────────
-extern Adafruit_ST7735 tft;
+// ── TFT (2.8" ST7789) ────────────────────────────────────────────
+extern Adafruit_ST7789 tft;
+
+// Re-declared so hardware.cpp/ui.cpp keep working unchanged - these
+// are plain RGB565 values, identical to what Adafruit_ST77xx.h defined.
+#define ST77XX_BLACK   0x0000
+#define ST77XX_WHITE   0xFFFF
+#define ST77XX_RED     0xF800
+#define ST77XX_GREEN   0x07E0
+#define ST77XX_BLUE    0x001F
+#define ST77XX_CYAN    0x07FF
+#define ST77XX_YELLOW  0xFFE0
+
 void tftInit();
 void tftSplash(const char* line1, const char* line2);
 void tftDrawGame();
@@ -32,4 +43,4 @@ void setFlags(int val, bool win);
 // ── ALU ────────────────────────────────────────────────────────
 int  ALU_add(int a, int b);
 int  ALU_sub(int a, int b);
-bool ALU_win(uint8_t sA, uint8_t sB); 
+bool ALU_win(uint8_t sA, uint8_t sB);
