@@ -3,6 +3,7 @@
 #include "hardware.h"
 #include "ui.h"
 #include "storage.h"
+#include "input.h"   // for pollGameControllers()
 
 // ── POSITIONING ────────────────────────────────────────────────
 void resetPosA() {
@@ -20,9 +21,6 @@ void resetPosB() {
 }
 
 // ── BALL ───────────────────────────────────────────────────────
-// Serve is always a Normal-arc shot (real pickleball serves are constrained
-// underhand shots too) - regardless of the server's per-section hit-type
-// assignments, which only apply once the ball is actually in a rally.
 void spawnBall() {
   resetPosA();
   resetPosB();
@@ -49,7 +47,6 @@ bool paddleCoversY(int8_t centerY, int8_t y) {
 }
 
 // ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
-// top = center-1, mid = center, bot = center+1  (PAD_HALF == 1)
 int8_t sectionOf(int8_t centerY, int8_t y) {
   if (y == centerY - PAD_HALF) return 0;  // top
   if (y == centerY + PAD_HALF) return 2;  // bot
@@ -80,8 +77,6 @@ void applyHitType(uint8_t ht) {
   bXAccum = 0;
 }
 
-// Fixed probabilities, independent of hit type. Y grows downward, so
-// "up" = -1, "down" = +1.
 void rollDeflection(int8_t section) {
   uint8_t r = (uint8_t)random(0, 100);
   if (section == 0) {
@@ -156,6 +151,7 @@ void applyMoves() {
 }
 
 void tickBall() {
+  pollGameControllers();   // fresh continuous read of all 4 paddle controllers
   applyMoves();
 
   // X step - supports fractional speeds (Lob ~0.75/tick) and multi-cell
@@ -270,9 +266,6 @@ void tickBall() {
   if (newZ <= 0 && bVZ < 0) {
     bounces++;
 
-    // Second bounce = receiving side failed to return a ball that already
-    // landed legally once. Where THIS bounce lands is irrelevant - the
-    // fault already happened the instant nobody touched it after bounce #1.
     if (bounces >= 2) {
       Serial.println(F("[FAULT] Second bounce"));
       resolvePt(ballLastHitTeam);
@@ -329,16 +322,12 @@ void resolvePt(uint8_t rallyWinner) {
   } else {
     // Receiving team wins the rally
     if (!srvUsed) {
-      // First server of this stint lost -> second server steps up, same team.
       srvUsed = true;
       rSrv    = 2;
       srvSlot = (srvSlot == 1) ? 2 : 1;
       setFlags(0, false);
       audio(F("SECOND_SERVER"));
     } else {
-      // Second server (or game-start single) lost -> side-out.
-      // srvSlot is re-derived from position: whichever roster player the new
-      // serving team currently has in the right-side court serves first.
       rSrvT = (rSrvT == 0) ? 1 : 0;
       rSrv  = 1;
       if (rSrvT == 0) srvSlot = swappedA ? 1 : 2;

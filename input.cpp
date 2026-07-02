@@ -5,38 +5,13 @@
 #include "ui.h"
 #include "game.h"
 #include "storage.h"
+#include <avr/pgmspace.h>
 
 // ── FETCH ──────────────────────────────────────────────────────
 uint8_t fetch(char c) {
   if (c == 'z' || c == 'Z') return OP_UND;
   if (c == 'x' || c == 'X') return OP_RST;
-
-  if (st == ST_GAME) {
-    switch (c) {
-      case 'w': case 'W': return OP_P1A_U;
-      case 'a': case 'A': return OP_P1A_L;
-      case 's': case 'S': return OP_P1A_D;
-      case 'd': case 'D': return OP_P1A_R;
-
-      case 'f': case 'F': return OP_P1B_U;
-      case 'e': case 'E': return OP_P1B_L;
-      case 'r': case 'R': return OP_P1B_D;
-      case 't': case 'T': return OP_P1B_R;
-
-      case 'y': case 'Y': return OP_P2A_U;
-      case 'g': case 'G': return OP_P2A_L;
-      case 'h': case 'H': return OP_P2A_D;
-      case 'j': case 'J': return OP_P2A_R;
-
-      case 'k': case 'K': return OP_P2B_U;
-      case 'u': case 'U': return OP_P2B_L;
-      case 'i': case 'I': return OP_P2B_D;
-      case 'o': case 'O': return OP_P2B_R;
-
-      default: return OP_BAD;
-    }
-  }
-
+  if (st == ST_GAME) return OP_BAD;
   switch (c) {
     case 'w': case 'W': return OP_UP;
     case 's': case 'S': return OP_DN;
@@ -44,6 +19,66 @@ uint8_t fetch(char c) {
     case 'b': case 'B': return OP_BCK;
     default:             return OP_BAD;
   }
+}
+
+// ── ANALOG PADDLE CONTROLLERS ───────────────────────────────────
+// CTRL_CAL/CTRL_PIN now live in flash (PROGMEM), not RAM - RAM was
+// at 90%+ and colliding with the stack, corrupting the TFT's own
+// buffers/state. This was the actual cause of the glitching, not
+// the joysticks or wiring.
+struct CtrlCal { int16_t normal, up, down, left, right; };
+
+static const CtrlCal CTRL_CAL[4] PROGMEM = {
+  { 521, 15, 1009, 1006, 17 },   // P1A
+  { 513, 25, 1000, 1001, 26 },   // P1B
+  { 518, 10, 1014, 1012,  4 },   // P2A
+  { 513, 21, 1003, 1007, 11 },   // P2B
+};
+static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A4, A5 };
+
+static uint8_t classifyDir(int16_t raw, uint8_t idx) {
+  CtrlCal cal;
+  memcpy_P(&cal, &CTRL_CAL[idx], sizeof(CtrlCal));
+  int16_t d[5] = {
+    (int16_t)abs(raw - cal.normal),
+    (int16_t)abs(raw - cal.up),
+    (int16_t)abs(raw - cal.down),
+    (int16_t)abs(raw - cal.left),
+    (int16_t)abs(raw - cal.right),
+  };
+  uint8_t best = 0;
+  for (uint8_t i = 1; i < 5; i++) if (d[i] < d[best]) best = i;
+  return best;
+}
+
+void pollGameControllers() {
+  int16_t raw[4];
+  for (uint8_t i = 0; i < 4; i++) {
+    uint8_t pin = pgm_read_byte(&CTRL_PIN[i]);
+    raw[i] = analogRead(pin);
+  }
+
+  Serial.print(F("RAW -> P1: ")); Serial.print(raw[0]);
+  Serial.print(F(" | P2: "));     Serial.print(raw[1]);
+  Serial.print(F(" | P3: "));     Serial.print(raw[2]);
+  Serial.print(F(" | P4: "));     Serial.println(raw[3]);
+
+  int8_t qY[4] = {0,0,0,0};
+  int8_t qX[4] = {0,0,0,0};
+  for (uint8_t i = 0; i < 4; i++) {
+    switch (classifyDir(raw[i], i)) {
+      case 1: qY[i] = -1; break;
+      case 2: qY[i] =  1; break;
+      case 3: qX[i] = -1; break;
+      case 4: qX[i] =  1; break;
+      default: break;
+    }
+  }
+
+  qP1aY = qY[0]; qP1aX = qX[0];
+  qP1bY = qY[1]; qP1bX = qX[1];
+  qP2aY = qY[2]; qP2aX = qX[2];
+  qP2bY = qY[3]; qP2bX = qX[3];
 }
 
 static void redrawCurrent() {
@@ -106,7 +141,6 @@ void decode(uint8_t op) {
     case ST_HIST_DET: execHistDet(op);  break;
     case ST_SET_A:    execSetA(op);     break;
     case ST_SET_B:    execSetB(op);     break;
-    case ST_GAME:     execGame(op);     break;
     case ST_WIN:      execWin(op);      break;
     case ST_RST_CONF: execRstConf(op);  break;
     default: break;
@@ -283,31 +317,6 @@ void execSetB(uint8_t op) {
     selB = pick; startGame();
   }
   if (op == OP_BCK) { selA = -1; st = ST_SET_A; cur = 0; pPick(false); }
-}
-
-void execGame(uint8_t op) {
-  switch (op) {
-    case OP_P1A_U: if (qP1aY == 0) qP1aY = -1; break;
-    case OP_P1A_D: if (qP1aY == 0) qP1aY =  1; break;
-    case OP_P1A_L: if (qP1aX == 0) qP1aX = -1; break;
-    case OP_P1A_R: if (qP1aX == 0) qP1aX =  1; break;
-
-    case OP_P1B_U: if (qP1bY == 0) qP1bY = -1; break;
-    case OP_P1B_D: if (qP1bY == 0) qP1bY =  1; break;
-    case OP_P1B_L: if (qP1bX == 0) qP1bX = -1; break;
-    case OP_P1B_R: if (qP1bX == 0) qP1bX =  1; break;
-
-    case OP_P2A_U: if (qP2aY == 0) qP2aY = -1; break;
-    case OP_P2A_D: if (qP2aY == 0) qP2aY =  1; break;
-    case OP_P2A_L: if (qP2aX == 0) qP2aX = -1; break;
-    case OP_P2A_R: if (qP2aX == 0) qP2aX =  1; break;
-
-    case OP_P2B_U: if (qP2bY == 0) qP2bY = -1; break;
-    case OP_P2B_D: if (qP2bY == 0) qP2bY =  1; break;
-    case OP_P2B_L: if (qP2bX == 0) qP2bX = -1; break;
-    case OP_P2B_R: if (qP2bX == 0) qP2bX =  1; break;
-    default: break;
-  }
 }
 
 void execWin(uint8_t op) {

@@ -81,28 +81,10 @@
 #define OP_BCK  0x04
 #define OP_UND  0x05
 #define OP_RST  0x06
-
-#define OP_P1A_U 0x07
-#define OP_P1A_D 0x08
-#define OP_P1A_L 0x09
-#define OP_P1A_R 0x0A
-
-#define OP_P1B_U 0x0B
-#define OP_P1B_D 0x0C
-#define OP_P1B_L 0x0D
-#define OP_P1B_R 0x0E
-
-#define OP_P2A_U 0x0F
-#define OP_P2A_D 0x10
-#define OP_P2A_L 0x11
-#define OP_P2A_R 0x12
-
-#define OP_P2B_U 0x13
-#define OP_P2B_D 0x14
-#define OP_P2B_L 0x15
-#define OP_P2B_R 0x16
-
 #define OP_BAD  0xFF
+// (P1A/P1B/P2A/P2B directional opcodes removed - paddle movement is now
+//  read continuously from analog controllers in pollGameControllers(),
+//  not dispatched through the Serial opcode pipeline.)
 
 // ── EEPROM ─────────────────────────────────────────────────────
 #define EEPROM_MAGIC 0xAB

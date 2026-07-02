@@ -5,6 +5,11 @@
 uint8_t fetch(char c);
 void    decode(uint8_t op);
 
+// ── ANALOG PADDLE CONTROLLERS ───────────────────────────────────
+// Reads A2-A5 fresh every call and writes directly into qP1aY/qP1aX etc.
+// Called once per game tick from tickBall() - no debounce, no opcodes.
+void pollGameControllers();
+
 // ── TEXT INPUT HANDLER ─────────────────────────────────────────
 void onText();
 
@@ -21,6 +26,5 @@ void execHist(uint8_t op);
 void execHistDet(uint8_t op);
 void execSetA(uint8_t op);
 void execSetB(uint8_t op);
-void execGame(uint8_t op);
 void execWin(uint8_t op);
 void execRstConf(uint8_t op);
