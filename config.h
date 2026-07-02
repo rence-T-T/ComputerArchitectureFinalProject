@@ -40,11 +40,11 @@
 #define VZ0_SERVE_MIN  3
 #define VZ0_SERVE_MAX 12   // inclusive - full range verified in-bounds
 
-#define VZ0_NORMAL 18  // fixed
+#define VZ0_NORMAL 14  // fixed
 #define VXNUM_NORMAL 1
 #define VXDEN_NORMAL 1
 
-#define VZ0_LOB    28  // fixed
+#define VZ0_LOB    20  // fixed
 #define VXNUM_LOB  3
 #define VXDEN_LOB  4   // ~0.75 cells/tick
 
