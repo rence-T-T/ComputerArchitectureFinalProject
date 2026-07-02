@@ -84,13 +84,14 @@ void applyHitType(uint8_t ht) {
 // "up" = -1, "down" = +1.
 void rollDeflection(int8_t section) {
   uint8_t r = (uint8_t)random(0, 100);
-  if (section == 0) {        // top contact: high down / med straight / low(1%) up
+  if (section == 0) {
     bVY = (r < 70) ? 1 : (r < 99 ? 0 : -1);
-  } else if (section == 2) { // bot contact: high up / med straight / low(1%) down
+  } else if (section == 2) {
     bVY = (r < 70) ? -1 : (r < 99 ? 0 : 1);
-  } else {                   // mid contact: high straight / med up,down equally
-    bVY = (r < 50) ? 0 : (r < 75 ? -1 : 1);
+  } else {
+    bVY = (r < 80) ? 0 : (r < 90 ? -1 : 1);
   }
+  bYTickCtr = 0;   // next tick after this hit starts with an xy step
 }
 
 void processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx) {
@@ -166,7 +167,19 @@ void tickBall() {
     nx += bVXdir;
   }
 
-  int8_t ny = bY + bVY;
+  int8_t ny = bY;
+    if (bVY != 0) {
+      if (bYTickCtr == 0) {
+        ny = bY + bVY;   // xy tick
+      }
+      bYTickCtr = (bYTickCtr + 1) % 3;   // 0=xy, 1=x-only, 2=x-only, repeat
+    }
+  // Bias diagonal trajectories toward X: after the diagonal step, take one
+  // extra X-only step, so deflected shots flatten to a 2:1 X:Y ratio instead
+  // of a pure 45° diagonal. Applies uniformly to Normal/Lob/Smash/Serve.
+  if (bVY != 0) {
+    nx += bVXdir;
+  }
 
   bVZ -= GRAVITY;
   int16_t newZ = bZ + bVZ;

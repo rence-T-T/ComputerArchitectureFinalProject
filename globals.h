@@ -64,6 +64,7 @@ extern int8_t  bVXdir;          // +1 = heading A->B, -1 = heading B->A
 extern uint8_t bVXnum, bVXden;  // speed = bVXnum/bVXden cells per tick
 extern int8_t  bXAccum;         // fractional-step accumulator
 extern int8_t  bVY;             // -1/0/+1, set on deflection
+extern uint8_t bYTickCtr;       // counts ticks since last Y step; Y applies every 3rd tick
 
 // ── BALL: Z (height) ───────────────────────────────────────────
 extern int16_t bZ;

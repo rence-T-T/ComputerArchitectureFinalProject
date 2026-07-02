@@ -63,6 +63,7 @@ int8_t  bVXdir = 1;
 uint8_t bVXnum = VXNUM_NORMAL, bVXden = VXDEN_NORMAL;
 int8_t  bXAccum = 0;
 int8_t  bVY = 0;
+uint8_t bYTickCtr = 0;
 
 // ── BALL: Z ────────────────────────────────────────────────────
 int16_t bZ = 0;
