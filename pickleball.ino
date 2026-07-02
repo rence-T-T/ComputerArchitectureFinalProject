@@ -47,7 +47,7 @@ void setup() {
   for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }
   loadAll();
   dfInit();
-  audio(F("BOOT"));
+  audio(SND_BOOT);
   pMenu();
 }
 

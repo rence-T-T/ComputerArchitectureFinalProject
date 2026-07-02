@@ -1,5 +1,21 @@
 #pragma once
 
+// ── DEBUG LOGGING ──────────────────────────────────────────────
+// Flip to 1 while developing to get full Serial diagnostics back
+// ("[LOG]", "[FAULT]", "[OK]", "[!]", raw controller reads, etc).
+// At 0 (release build) every DBG(...) call AND its format string
+// is compiled out entirely - this is where most of the flash win
+// below comes from, since those messages just duplicated info
+// already shown on the TFT.
+#ifndef DEBUG
+#define DEBUG 0
+#endif
+#if DEBUG
+  #define DBG(x) x
+#else
+  #define DBG(x)
+#endif
+
 // ── COURT ──────────────────────────────────────────────────────
 #define CW          60   // X axis: court length (net-to-net direction)
 #define CH          22   // Y axis: court width (sideline-to-sideline)

@@ -1,15 +1,7 @@
 #include "hardware.h"
 #include "globals.h"
 #include "game.h"
-
-#ifndef DEBUG
-#define DEBUG 0
-#endif
-#if DEBUG
-  #define DBG(x) x
-#else
-  #define DBG(x)
-#endif
+// DEBUG / DBG() now live in config.h (pulled in via hardware.h)
 
 // ── TFT (2.8" ST7789) ───────────────────────────────────────────
 Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
@@ -230,28 +222,9 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 }
 
 // ── AUDIO ──────────────────────────────────────────────────────
-void audio(const __FlashStringHelper* e) {
-  char buf[16];
-  strncpy_P(buf, (PGM_P)e, sizeof(buf) - 1);
-  buf[sizeof(buf) - 1] = '\0';
-
+void audio(uint8_t track) {
   DBG(Serial.print(F("[AUDIO] ")));
-  DBG(Serial.println(buf));
-
-  uint8_t track = 0;
-  if      (!strcmp_P(buf, PSTR("BOOT")))          track = 1;
-  else if (!strcmp_P(buf, PSTR("MATCH_START")))   track = 2;
-  else if (!strcmp_P(buf, PSTR("HIT")))           track = 3;
-  else if (!strcmp_P(buf, PSTR("FAULT_NET")))     track = 4;
-  else if (!strcmp_P(buf, PSTR("POINT")))         track = 5;
-  else if (!strcmp_P(buf, PSTR("WIN")))           track = 6;
-  else if (!strcmp_P(buf, PSTR("SECOND_SERVER"))) track = 7;
-  else if (!strcmp_P(buf, PSTR("SIDE_OUT")))      track = 8;
-  else if (!strcmp_P(buf, PSTR("UNDO_FAIL")))     track = 9;
-  else if (!strcmp_P(buf, PSTR("UNDO")))          track = 10;
-  else if (!strcmp_P(buf, PSTR("RESET")))         track = 11;
-  else if (!strcmp_P(buf, PSTR("CONFIRM")))       track = 12;
-
+  DBG(Serial.println(track));
   if (track) dfPlayer.play(track);
 }
 

@@ -4,19 +4,6 @@
 #include "hardware.h"
 #include "game.h"
 
-// ── DEBUG LOGGING ──────────────────────────────────────────────
-// Flip to 1 while developing to get the "[LOG] ..." Serial trace back.
-// At 0 the print calls AND their format strings are compiled out,
-// which is what buys back flash for the real build.
-#ifndef DEBUG
-#define DEBUG 0
-#endif
-#if DEBUG
-  #define DBG(x) x
-#else
-  #define DBG(x)
-#endif
-
 // ── SHARED ROW BUFFER ──────────────────────────────────────────
 // Only one screen is ever drawn at a time, so every p*() function
 // below reuses this same scratch space instead of declaring its own.

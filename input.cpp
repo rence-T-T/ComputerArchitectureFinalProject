@@ -58,10 +58,10 @@ void pollGameControllers() {
     raw[i] = analogRead(pin);
   }
 
-  Serial.print(F("RAW -> P1: ")); Serial.print(raw[0]);
-  Serial.print(F(" | P2: "));     Serial.print(raw[1]);
-  Serial.print(F(" | P3: "));     Serial.print(raw[2]);
-  Serial.print(F(" | P4: "));     Serial.println(raw[3]);
+  DBG(Serial.print(F("RAW -> P1: "))); DBG(Serial.print(raw[0]));
+  DBG(Serial.print(F(" | P2: ")));     DBG(Serial.print(raw[1]));
+  DBG(Serial.print(F(" | P3: ")));     DBG(Serial.print(raw[2]));
+  DBG(Serial.print(F(" | P4: ")));     DBG(Serial.println(raw[3]));
 
   int8_t qY[4] = {0,0,0,0};
   int8_t qX[4] = {0,0,0,0};
@@ -99,7 +99,7 @@ static void redrawCurrent() {
 void decode(uint8_t op) {
   if (op == OP_UND) {
     if (undoTop < 0) {
-      fN = true; pFlags(); audio(F("UNDO_FAIL"));
+      fN = true; pFlags(); audio(SND_UNDO_FAIL);
       Serial.println(F("[!] Nothing to undo"));
       tftMessage(F("Nothing to undo"));
       redrawCurrent();
@@ -115,7 +115,7 @@ void decode(uint8_t op) {
       resetPosA();
       resetPosB();
       undoTop--;
-      setFlags(0, false); audio(F("UNDO")); pScore();
+      setFlags(0, false); audio(SND_UNDO); pScore();
       if (st == ST_GAME) pGame();
     }
     return;
@@ -333,7 +333,7 @@ void execRstConf(uint8_t op) {
     mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
     gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
-    audio(F("RESET"));
+    audio(SND_RESET); 
     spawnBall();
     st = ST_GAME; pGame();
   }
@@ -371,7 +371,7 @@ void onText() {
       P[pi2].teamIdx = ti; P[pi2].careerPts = 0; P[pi2].highScore = 0; P[pi2].played = 0; P[pi2].active = true;
       P[pi2].hitType[0] = P[pi2].hitType[1] = P[pi2].hitType[2] = HT_NORMAL;
       saveAll();
-      audio(F("CONFIRM")); Serial.println(F("[OK] Team registered - set hit types:"));
+      audio(SND_CONFIRM); Serial.println(F("[OK] Team registered - set hit types:"));
       tftMessage(F("Team registered!"));
       htPlayer = pi1; htChainPlayer2 = pi2; htCur = 0;
       htFinalState = ST_TEAMS; htFinalCur = 0;

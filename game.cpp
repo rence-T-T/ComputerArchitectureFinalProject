@@ -103,7 +103,7 @@ void processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx) {
   ballLastHitTeam = team;
   if      (rPhase == RP_SERVE)        rPhase = RP_FIRST_BOUNCE;
   else if (rPhase == RP_FIRST_BOUNCE) rPhase = RP_FREE;
-  audio(F("HIT"));
+  audio(SND_HIT);
 }
 
 // ── BALL COLOR STATE ─────────────────────────────────────────────
@@ -127,7 +127,7 @@ void startGame() {
   gRun = true; lastTick = millis();
   st = ST_GAME;
   setFlags(0, false);
-  audio(F("MATCH_START"));
+  audio(SND_MATCH_START);
   spawnBall();
   pGame();
 }
@@ -185,7 +185,7 @@ void tickBall() {
       (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
     if (newZ < NET_THRESHOLD) {
       Serial.println(F("[FAULT] Hit net"));
-      audio(F("FAULT_NET"));
+      audio(SND_FAULT_NET);
       resolvePt(ballLastHitTeam == 0 ? 1 : 0);
       return;
     }
@@ -317,7 +317,7 @@ void resolvePt(uint8_t rallyWinner) {
 
     bool win = ALU_win(rSA, rSB);
     setFlags(rSrvT == 0 ? rSA : rSB, win);
-    audio(F("POINT")); pScore();
+    audio(SND_POINT); pScore();
     if (win) { gRun = false; endMatch(rSrvT); return; }
   } else {
     // Receiving team wins the rally
@@ -326,7 +326,7 @@ void resolvePt(uint8_t rallyWinner) {
       rSrv    = 2;
       srvSlot = (srvSlot == 1) ? 2 : 1;
       setFlags(0, false);
-      audio(F("SECOND_SERVER"));
+      audio(SND_SECOND_SERVER);
     } else {
       rSrvT = (rSrvT == 0) ? 1 : 0;
       rSrv  = 1;
@@ -334,7 +334,7 @@ void resolvePt(uint8_t rallyWinner) {
       else            srvSlot = swappedB ? 1 : 2;
       srvUsed = false;   // new team gets both servers
       setFlags(0, false);
-      audio(F("SIDE_OUT"));
+      audio(SND_SIDE_OUT);
     }
     pScore();
   }
@@ -368,7 +368,7 @@ void endMatch(uint8_t wt) {
 
   saveAll();
   fOV = true; pFlags();
-  audio(F("WIN"));
+  audio(SND_WIN);
   st = ST_WIN;
   pWin(wt);
 }
