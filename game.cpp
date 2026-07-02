@@ -195,10 +195,11 @@ void tickBall() {
     }
   }
 
-  // Y outermost boundary reached while still airborne & unreturned = fault
+// Y outermost boundary reached while still airborne & unreturned = fault
   if (ny < 0 || ny >= CH) {
     Serial.println(F("[FAULT] Unreachable - Y boundary"));
-    resolvePt(ballLastHitTeam);   // same fix as X boundary and second-bounce
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);  // never bounced - hitter's fault
+    else              resolvePt(ballLastHitTeam);               // already bounced legally - receiver's fault
     return;
   }
 
@@ -257,29 +258,36 @@ void tickBall() {
     }
   }
 
-  // X outermost boundary reached while still airborne & unreturned = fault
+// X outermost boundary reached while still airborne & unreturned = fault
   if (nx < 0 || nx >= CW) {
     Serial.println(F("[FAULT] Unreachable - X boundary"));
-    resolvePt(ballLastHitTeam);   // receiving side failed to intercept - point to whoever hit it last
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);  // never bounced - hitter's fault
+    else              resolvePt(ballLastHitTeam);               // already bounced legally - receiver's fault
     return;
   }
 
   // Bounce detection (Z = 0)
   if (newZ <= 0 && bVZ < 0) {
     bounces++;
+
+    // Second bounce = receiving side failed to return a ball that already
+    // landed legally once. Where THIS bounce lands is irrelevant - the
+    // fault already happened the instant nobody touched it after bounce #1.
+    if (bounces >= 2) {
+      Serial.println(F("[FAULT] Second bounce"));
+      resolvePt(ballLastHitTeam);
+      return;
+    }
+
     bool inX = (nx >= BASELINE_A && nx <= BASELINE_B);
     bool inY = (ny >= Y_IN_MIN  && ny <= Y_IN_MAX);
-    if (bounces == 1) lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);
+    lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);   // only ever relevant on bounce #1
     if (!inX || !inY) {
       Serial.println(F("[FAULT] Landed out of bounds"));
       resolvePt(ballLastHitTeam == 0 ? 1 : 0);
       return;
     }
-    if (bounces >= 2) {
-      Serial.println(F("[FAULT] Second bounce"));
-      resolvePt(ballLastHitTeam);   // team that hit it last wins the point - the OTHER team failed to return it
-      return;
-    }
+
     newZ = 0;
     bVZ  = BOUNCE_REBOUND_VZ;
   }
