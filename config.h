@@ -16,6 +16,17 @@
   #define DBG(x)
 #endif
 
+// ── BUTTONS ────────────────────────────────────────────────────
+// Menu/system controls only. Paddle movement still comes from the
+// analog joysticks on A2-A5 (see pollGameControllers in input.cpp).
+#define PIN_SCROLL   2   // short=scroll/next   long=back
+#define PIN_SELECT   3   // short=select        long=finish text entry
+#define PIN_UNDO     6
+#define PIN_RESET   12
+
+#define BTN_DEBOUNCE_MS   25
+#define BTN_LONGPRESS_MS 600
+
 // ── COURT ──────────────────────────────────────────────────────
 #define CW          60   // X axis: court length (net-to-net direction)
 #define CH          22   // Y axis: court width (sideline-to-sideline)

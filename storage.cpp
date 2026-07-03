@@ -13,13 +13,12 @@ void saveAll() {
   for (int i = 0; i < MAX_HIST;    i++) { EEPROM.put(addr, H[i]); addr += sizeof(MatchRec); }
   EEPROM.update(addr, (uint8_t)histHead); addr++;
   EEPROM.update(addr, histCnt);
-  Serial.println(F("[EEPROM] Saved"));
 }
 
 void loadAll() {
   tftLoading(F("Loading..."));
   if (EEPROM.read(0) != EEPROM_MAGIC || EEPROM.read(1) != EEPROM_VER) {
-    Serial.println(F("[EEPROM] No valid save - starting fresh")); return;
+    return;
   }
   int addr = 2;
   for (int i = 0; i < MAX_TEAMS;   i++) { EEPROM.get(addr, T[i]); addr += sizeof(Team);     }
@@ -27,5 +26,4 @@ void loadAll() {
   for (int i = 0; i < MAX_HIST;    i++) { EEPROM.get(addr, H[i]); addr += sizeof(MatchRec); }
   histHead = (int8_t)EEPROM.read(addr); addr++;
   histCnt  = EEPROM.read(addr);
-  Serial.println(F("[EEPROM] Loaded"));
 }

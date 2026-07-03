@@ -54,13 +54,11 @@ static const char CONFIRM_ITEM[] PROGMEM = "[Confirm]";
 static const char NO_RECORDS[]   PROGMEM = "No records yet";
 
 void pMenu() {
-  DBG(Serial.println(F("[LOG] -> Main Menu")));
   loadFlashItems(MENU_ITEMS, 4);
   tftDrawMenu(FT(F("PICKLEBALL")), rowitems, 4, cur, F("W/S=Nav E=Select"));
 }
 
 void pTeams() {
-  DBG(Serial.println(F("[LOG] -> Teams list")));
   int8_t tc = teamCount();
   for (int8_t n = 0; n < tc; n++) {
     int8_t ti = nthTeam(n);
@@ -77,16 +75,10 @@ void pTeams() {
 }
 
 void pDetail(int8_t ti) {
-  DBG(Serial.print(F("[LOG] -> Team detail: ")));
-  DBG(Serial.println(T[ti].name));
   int8_t p1i = T[ti].p1, p2i = T[ti].p2;
   snprintf_P(titlebuf, sizeof(titlebuf), PSTR("%s  W:%d L:%d"), T[ti].name, T[ti].wins, T[ti].losses);
   loadFlashItems(DETAIL_ITEMS, 8);
   tftDrawMenu(titlebuf, rowitems, 8, cur, F("E=Select B=Back"));
-  DBG(Serial.print(F("[LOG] P1=")));
-  DBG(Serial.print(p1i>=0&&P[p1i].active ? P[p1i].name : "---"));
-  DBG(Serial.print(F(" P2=")));
-  DBG(Serial.println(p2i>=0&&P[p2i].active ? P[p2i].name : "---"));
 }
 
 void pPick(bool reassign) {
@@ -94,17 +86,12 @@ void pPick(bool reassign) {
   if (reassign)         title = FT(F("REASSIGN TO"));
   else if (selA < 0)    title = FT(F("SELECT TEAM A"));
   else                  title = FT(F("SELECT TEAM B"));
-  DBG(Serial.print(F("[LOG] -> Pick screen: ")));
-  DBG(Serial.println(title));
   int8_t tc = teamCount();
   for (int8_t n = 0; n < tc; n++) rowitems[n] = T[nthTeam(n)].name;
   tftDrawMenu(title, rowitems, tc, cur, F("E=Select B=Back"));
 }
 
 void pHitType() {
-  DBG(Serial.print(F("[LOG] -> Hit types: ")));
-  DBG(Serial.println(P[htPlayer].name));
-
   char n0[7], n1[7], n2[7];
   strcpy_P(n0, (PGM_P)pgm_read_ptr(&HITTYPE_NAMES[0]));
   strcpy_P(n1, (PGM_P)pgm_read_ptr(&HITTYPE_NAMES[1]));
@@ -122,21 +109,10 @@ void pHitType() {
 }
 
 void pGame() {
-  DBG(Serial.print(F("[LOG] Ball x=")));
-  DBG(Serial.print(bX));
-  DBG(Serial.print(F(" y=")));
-  DBG(Serial.print(bY));
-  DBG(Serial.print(F(" z=")));
-  DBG(Serial.print((int)bZ));
-  DBG(Serial.print(F(" state=")));
-  DBG(Serial.print(ballColorState()));
-  DBG(Serial.print(F(" phase=")));
-  DBG(Serial.println(rPhase == RP_SERVE ? F("SERVE") : rPhase == RP_FIRST_BOUNCE ? F("MUST_BOUNCE") : F("FREE")));
   tftDrawGame();
 }
 
 void pLBT() {
-  DBG(Serial.println(F("[LOG] -> Team leaderboard")));
   tftLoading(F("Sorting..."));
   int8_t ord[MAX_TEAMS]; int8_t n = 0;
   for (int i = 0; i < MAX_TEAMS; i++) if (T[i].active) ord[n++] = i;
@@ -153,7 +129,6 @@ void pLBT() {
 }
 
 void pLBP() {
-  DBG(Serial.println(F("[LOG] -> Player leaderboard")));
   tftLoading(F("Sorting..."));
   int8_t ord[MAX_PLAYERS]; int8_t n = 0;
   for (int i = 0; i < MAX_PLAYERS; i++) if (P[i].active) ord[n++] = i;
@@ -171,7 +146,6 @@ void pLBP() {
 }
 
 void pHist() {
-  DBG(Serial.println(F("[LOG] -> Match history")));
   if (histCnt == 0) {
     strcpy_P(rowbuf[0], NO_RECORDS);
     rowitems[0] = rowbuf[0];
@@ -187,8 +161,6 @@ void pHist() {
 }
 
 void pHistDet(int8_t idx) {
-  DBG(Serial.print(F("[LOG] -> Match detail #")));
-  DBG(Serial.println(idx));
   snprintf_P(rowbuf[0], sizeof(rowbuf[0]), PSTR("%s vs %s"), H[idx].tA, H[idx].tB);
   snprintf_P(rowbuf[1], sizeof(rowbuf[1]), PSTR("Score: %d - %d"), H[idx].sA, H[idx].sB);
   snprintf_P(rowbuf[2], sizeof(rowbuf[2]), PSTR("Rallies: %u"), H[idx].rallyCnt);
@@ -199,8 +171,6 @@ void pHistDet(int8_t idx) {
 
 void pWin(uint8_t wt) {
   int8_t wti = (wt == 0) ? selA : selB;
-  DBG(Serial.print(F("[LOG] Match over. Winner: ")));
-  DBG(Serial.println(T[wti].name));
   pScore();
   snprintf_P(rowbuf[0], sizeof(rowbuf[0]), PSTR("Winner: %s"), T[wti].name);
   snprintf_P(rowbuf[1], sizeof(rowbuf[1]), PSTR("%s %d - %d %s"), T[selA].name, rSA, rSB, T[selB].name);

@@ -223,8 +223,6 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 
 // ── AUDIO ──────────────────────────────────────────────────────
 void audio(uint8_t track) {
-  DBG(Serial.print(F("[AUDIO] ")));
-  DBG(Serial.println(track));
   if (track) dfPlayer.play(track);
 }
 
@@ -235,7 +233,6 @@ DFPlayerMini_Fast dfPlayer;
 void dfInit() {
   dfSerial.begin(9600);
   dfPlayer.begin(dfSerial, /*ackFeedback=*/false);
-  DBG(Serial.println(F("[DFP] Ready")));
   dfPlayer.volume(20);
 }
 
@@ -249,10 +246,10 @@ void pScore() {
 }
 
 // ── FLAGS ──────────────────────────────────────────────────────
+// No Serial output - only pScore() feeds the shift registers for now.
+// This stays a stub until the MCP23017 wiring for fZ/fOV/fN goes in.
 void pFlags() {
-  Serial.print(F("[FLAGS] Z=")); Serial.print(fZ  ? '1' : '0');
-  Serial.print(F(" OV="));      Serial.print(fOV ? '1' : '0');
-  Serial.print(F(" N="));       Serial.println(fN  ? '1' : '0');
+  // Placeholder for future MCP23017 digitalWrite calls.
 }
 
 void setFlags(int val, bool win) {

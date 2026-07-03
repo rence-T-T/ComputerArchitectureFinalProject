@@ -2,12 +2,18 @@
 #include <Arduino.h>
 
 // ── CORE INPUT PIPELINE ────────────────────────────────────────
-uint8_t fetch(char c);
-void    decode(uint8_t op);
+void decode(uint8_t op);
+
+// ── PHYSICAL BUTTONS (menu/system controls) ─────────────────────
+// Pins 2/3 = scroll/select (short vs long press), 6/12 = undo/reset.
+// pollButtons() handles its own debounce/long-press timing and also
+// drives the on-screen letter-picker used for name entry (iMode).
+void buttonsInit();
+void pollButtons();
 
 // ── ANALOG PADDLE CONTROLLERS ───────────────────────────────────
 // Reads A2-A5 fresh every call and writes directly into qP1aY/qP1aX etc.
-// Called once per game tick from tickBall() - no debounce, no opcodes.
+// Called once per game tick from tickBall().
 void pollGameControllers();
 
 // ── TEXT INPUT HANDLER ─────────────────────────────────────────

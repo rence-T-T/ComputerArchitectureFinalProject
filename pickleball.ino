@@ -1,12 +1,13 @@
 // ================================================================
-// PICKLEBALL SCORING SYSTEM — SERIAL + 1.44" TFT PROTOTYPE v3
-// Arduino Uno | 115200 baud | Line ending: Newline
+// PICKLEBALL SCORING SYSTEM — BUTTON + 1.44" TFT PROTOTYPE v4
+// Arduino Uno
 //
-// GAME CONTROLS:
-//   Team A  : W/S = P1 up/down   E/D = P2 up/down   Q = net toggle
-//   Team B  : I/K = P3 up/down   O/L = P4 up/down   Y = net toggle
-//   Always  : U = Undo   R = Reset
-//   Menu    : W/S = nav   E = confirm   B = back
+// GAME CONTROLS (buttons, active-LOW via INPUT_PULLUP):
+//   Pin 2  : Scroll  - short press = next/scroll   long press = Back
+//   Pin 3  : Select  - short press = confirm        long press = finish name entry
+//   Pin 6  : Undo
+//   Pin 12 : Reset
+//   Paddle movement: analog joysticks on A2-A5 (unchanged)
 //
 // 1.44" ST7735 TFT WIRING:
 //   VCC   -> 5V      GND -> GND
@@ -16,9 +17,9 @@
 //   LED   -> 5V
 //
 // HARDWARE SWAP NOTES:
-//   pScore()      -> 74HC595 shiftOut
+//   pScore()      -> 74HC595 shiftOut (7-seg) - only Serial output kept
 //   pFlags()      -> MCP23017 digitalWrite
-//   audio()       -> DFPlayer Mini via SoftwareSerial (D4/D5) 
+//   audio()       -> DFPlayer Mini via SoftwareSerial (D4/D5)
 //   tftDrawGame() -> already real ST7735 draw calls (see hardware.cpp)
 //   saveAll/loadAll -> 24LC256 I2C EEPROM
 // ================================================================
@@ -38,9 +39,9 @@
 #include "input.h"
 
 void setup() {
-  Serial.begin(115200);
-  while (!Serial) {}
+  Serial.begin(115200);   // kept only to feed pScore() / future 7-seg shift registers
   randomSeed(analogRead(A0));   // unconnected pin noise -> seed for hit-type rolls
+  buttonsInit();
   tftInit();
   for (int i = 0; i < MAX_TEAMS;   i++) { T[i].active = false; T[i].p1 = -1; T[i].p2 = -1; }
   for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
@@ -58,22 +59,5 @@ void loop() {
       tickBall();
     }
   }
-  if (!Serial.available()) return;
-  char c = Serial.read();
-
-  if (iMode) {
-    if (c == '\r') return;
-    if (c == '\n') {
-      ibuf[ilen] = '\0'; iMode = false; Serial.println(); onText();
-    } else if ((c == 8 || c == 127) && ilen > 0) {
-      ilen--; Serial.print(F("\b \b"));
-    } else if (ilen < NAME_LEN - 1 && c >= 32 && c <= 126) {
-      ibuf[ilen++] = c; Serial.print(c);
-    }
-    return;
-  }
-
-  if (c == '\r' || c == '\n') return;
-  uint8_t op = fetch(c);
-  decode(op);
+  pollButtons();
 }

@@ -154,8 +154,6 @@ void tickBall() {
   pollGameControllers();   // fresh continuous read of all 4 paddle controllers
   applyMoves();
 
-  // X step - supports fractional speeds (Lob ~0.75/tick) and multi-cell
-  // steps (Smash 2-3/tick) via an accumulator.
   int8_t nx = bX;
   bXAccum += (int8_t)bVXnum;
   while (bXAccum >= (int8_t)bVXden) {
@@ -166,13 +164,10 @@ void tickBall() {
   int8_t ny = bY;
     if (bVY != 0) {
       if (bYTickCtr == 0) {
-        ny = bY + bVY;   // xy tick
+        ny = bY + bVY;
       }
-      bYTickCtr = (bYTickCtr + 1) % 3;   // 0=xy, 1=x-only, 2=x-only, repeat
+      bYTickCtr = (bYTickCtr + 1) % 3;
     }
-  // Bias diagonal trajectories toward X: after the diagonal step, take one
-  // extra X-only step, so deflected shots flatten to a 2:1 X:Y ratio instead
-  // of a pure 45° diagonal. Applies uniformly to Normal/Lob/Smash/Serve.
   if (bVY != 0) {
     nx += bVXdir;
   }
@@ -180,29 +175,23 @@ void tickBall() {
   bVZ -= GRAVITY;
   int16_t newZ = bZ + bVZ;
 
-  // Net collision: only relevant the tick the ball actually crosses NET_X
   if ((bVXdir ==  1 && nx >= NET_X && bX < NET_X) ||
       (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
     if (newZ < NET_THRESHOLD) {
-      Serial.println(F("[FAULT] Hit net"));
       audio(SND_FAULT_NET);
       resolvePt(ballLastHitTeam == 0 ? 1 : 0);
       return;
     }
   }
 
-// Y outermost boundary reached while still airborne & unreturned = fault
   if (ny < 0 || ny >= CH) {
-    Serial.println(F("[FAULT] Unreachable - Y boundary"));
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);  // never bounced - hitter's fault
-    else              resolvePt(ballLastHitTeam);               // already bounced legally - receiver's fault
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+    else              resolvePt(ballLastHitTeam);
     return;
   }
 
-  // Team A paddle zone - each paddle has its own X now, so check whichever
-  // one the ball reaches first (larger X = closer to net = hit first).
   if (bVXdir == -1) {
-    int8_t idxOrder[2] = { 0, 1 };            // 0=p1a, 1=p1b
+    int8_t idxOrder[2] = { 0, 1 };
     if (p1bX > p1aX) { idxOrder[0] = 1; idxOrder[1] = 0; }
 
     for (int8_t k = 0; k < 2; k++) {
@@ -212,11 +201,9 @@ void tickBall() {
 
       if (nx <= px && paddleCoversY(py, ny)) {
         if (inKitchenA(px) && bZ > 0 && !lastBounceInKitchen) {
-          Serial.println(F("[FAULT] Kitchen volley - Team A"));
           resolvePt(1); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          Serial.println(F("[FAULT] Two-bounce violated - Team A"));
           resolvePt(1); return;
         }
         int8_t hitterIdx = isA ? T[selA].p1 : T[selA].p2;
@@ -227,9 +214,8 @@ void tickBall() {
     }
   }
 
-  // Team B paddle zone (mirrors A)
   if (bVXdir == 1) {
-    int8_t idxOrder[2] = { 0, 1 };            // 0=p2a, 1=p2b
+    int8_t idxOrder[2] = { 0, 1 };
     if (p2bX < p2aX) { idxOrder[0] = 1; idxOrder[1] = 0; }
 
     for (int8_t k = 0; k < 2; k++) {
@@ -239,11 +225,9 @@ void tickBall() {
 
       if (nx >= px && paddleCoversY(py, ny)) {
         if (inKitchenB(px) && bZ > 0 && !lastBounceInKitchen) {
-          Serial.println(F("[FAULT] Kitchen volley - Team B"));
           resolvePt(0); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          Serial.println(F("[FAULT] Two-bounce violated - Team B"));
           resolvePt(0); return;
         }
         int8_t hitterIdx = isA ? T[selB].p1 : T[selB].p2;
@@ -254,29 +238,24 @@ void tickBall() {
     }
   }
 
-// X outermost boundary reached while still airborne & unreturned = fault
   if (nx < 0 || nx >= CW) {
-    Serial.println(F("[FAULT] Unreachable - X boundary"));
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);  // never bounced - hitter's fault
-    else              resolvePt(ballLastHitTeam);               // already bounced legally - receiver's fault
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+    else              resolvePt(ballLastHitTeam);
     return;
   }
 
-  // Bounce detection (Z = 0)
   if (newZ <= 0 && bVZ < 0) {
     bounces++;
 
     if (bounces >= 2) {
-      Serial.println(F("[FAULT] Second bounce"));
       resolvePt(ballLastHitTeam);
       return;
     }
 
     bool inX = (nx >= BASELINE_A && nx <= BASELINE_B);
     bool inY = (ny >= Y_IN_MIN  && ny <= Y_IN_MAX);
-    lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);   // only ever relevant on bounce #1
+    lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);
     if (!inX || !inY) {
-      Serial.println(F("[FAULT] Landed out of bounds"));
       resolvePt(ballLastHitTeam == 0 ? 1 : 0);
       return;
     }
