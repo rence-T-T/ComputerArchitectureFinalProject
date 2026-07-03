@@ -34,3 +34,5 @@ void execSetA(uint8_t op);
 void execSetB(uint8_t op);
 void execWin(uint8_t op);
 void execRstConf(uint8_t op);
+void execLeaveConf(uint8_t op);
+void execFlushConf(uint8_t op);

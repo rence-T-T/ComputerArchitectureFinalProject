@@ -197,11 +197,12 @@ void pollButtons() {
     else if (evScroll == BTN_LONG)  backspaceChar();
     if      (evSelect == BTN_SHORT) confirmChar();
     else if (evSelect == BTN_LONG)  finishTextEntry();
-    return;   // undo/reset ignored while typing a name
+    return;
   }
 
   if (evUndo   == BTN_SHORT) decode(OP_UND);
   if (evReset  == BTN_SHORT) decode(OP_RST);
+  if (evReset  == BTN_LONG)  decode(OP_FLUSH);
   if (evScroll == BTN_SHORT) decode(OP_DN);
   if (evScroll == BTN_LONG)  decode(OP_BCK);
   if (evSelect == BTN_SHORT) decode(OP_SEL);
@@ -250,23 +251,35 @@ void decode(uint8_t op) {
     tftConfirm(F("RESET SCORES?"), F(""));
     return;
   }
+  if (op == OP_FLUSH && st == ST_MENU) {
+    st = ST_FLUSH_CONF;
+    tftConfirm(F("FLUSH ALL DATA?"), F("Teams/Players/Hist"));
+    return;
+  }
+  if (op == OP_BCK && st == ST_GAME) {
+    st = ST_LEAVE_CONF;
+    tftConfirm(F("LEAVE MATCH?"), F("Progress won't save"));
+    return;
+  }
   if (op == OP_BAD) return;
 
   switch (st) {
-    case ST_MENU:     execMenu(op);     break;
-    case ST_TEAMS:    execTeams(op);    break;
-    case ST_DETAIL:   execDetail(op);   break;
-    case ST_REASSIGN: execReassign(op); break;
-    case ST_DEL_CONF: execDelConf(op);  break;
-    case ST_HITTYPE:  execHitType(op);  break;
-    case ST_LB_T:     execLBT(op);      break;
-    case ST_LB_P:     execLBP(op);      break;
-    case ST_HIST:     execHist(op);     break;
-    case ST_HIST_DET: execHistDet(op);  break;
-    case ST_SET_A:    execSetA(op);     break;
-    case ST_SET_B:    execSetB(op);     break;
-    case ST_WIN:      execWin(op);      break;
-    case ST_RST_CONF: execRstConf(op);  break;
+    case ST_MENU:       execMenu(op);       break;
+    case ST_TEAMS:      execTeams(op);      break;
+    case ST_DETAIL:     execDetail(op);     break;
+    case ST_REASSIGN:   execReassign(op);   break;
+    case ST_DEL_CONF:   execDelConf(op);    break;
+    case ST_HITTYPE:    execHitType(op);    break;
+    case ST_LB_T:       execLBT(op);        break;
+    case ST_LB_P:        execLBP(op);        break;
+    case ST_HIST:       execHist(op);       break;
+    case ST_HIST_DET:   execHistDet(op);    break;
+    case ST_SET_A:       execSetA(op);       break;
+    case ST_SET_B:        execSetB(op);        break;
+    case ST_WIN:          execWin(op);          break;
+    case ST_RST_CONF:     execRstConf(op);      break;
+    case ST_LEAVE_CONF:   execLeaveConf(op);    break;
+    case ST_FLUSH_CONF:   execFlushConf(op);    break;
     default: break;
   }
 }
@@ -458,6 +471,29 @@ void execRstConf(uint8_t op) {
     st = ST_GAME; pGame();
   }
   if (op == OP_BCK) { st = ST_GAME; pGame(); }
+}
+
+void execLeaveConf(uint8_t op) {
+  if (op == OP_SEL) {
+    // Abandon the match - deliberately no saveAll(), matches never
+    // hit endMatch() so no score/history/career-pts get written.
+    gRun = false;
+    st = ST_MENU; cur = 0; pMenu();
+  }
+  if (op == OP_BCK) { st = ST_GAME; pGame(); }
+}
+
+void execFlushConf(uint8_t op) {
+  if (op == OP_SEL) {
+    for (int i = 0; i < MAX_TEAMS;   i++) { T[i].active = false; T[i].p1 = -1; T[i].p2 = -1; }
+    for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
+    for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }
+    histHead = 0; histCnt = 0; undoTop = -1;
+    saveAll();   // persist the wipe to EEPROM
+    tftMessage(F("All data flushed"));
+    st = ST_MENU; cur = 0; pMenu();
+  }
+  if (op == OP_BCK) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
 // ── TEXT INPUT HANDLER ─────────────────────────────────────────

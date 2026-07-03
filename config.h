@@ -109,6 +109,7 @@
 #define OP_UND  0x05
 #define OP_RST  0x06
 #define OP_BAD  0xFF
+#define OP_FLUSH 0x07   // long-press Reset while on Main Menu
 // (P1A/P1B/P2A/P2B directional opcodes removed - paddle movement is now
 //  read continuously from analog controllers in pollGameControllers(),
 //  not dispatched through the Serial opcode pipeline.)
