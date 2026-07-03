@@ -7,8 +7,9 @@
 // ── SHARED ROW BUFFER ──────────────────────────────────────────
 // Only one screen is ever drawn at a time, so every p*() function
 // below reuses this same scratch space instead of declaring its own.
-static char        rowbuf[MAX_PLAYERS][22];
-static const char* rowitems[MAX_PLAYERS];
+// +1 row for the leaderboard header row.
+static char        rowbuf[MAX_PLAYERS + 1][22];
+static const char* rowitems[MAX_PLAYERS + 1];
 
 // Scratch for pulling a literal title out of flash right before handing
 // it to tftDrawMenu/tftDrawDetail (title stays a plain RAM const char*
@@ -55,7 +56,7 @@ static const char NO_RECORDS[]   PROGMEM = "No records yet";
 
 void pMenu() {
   loadFlashItems(MENU_ITEMS, 4);
-  tftDrawMenu(FT(F("PICKLEBALL")), rowitems, 4, cur, F("W/S=Nav E=Select"));
+  tftDrawMenu(FT(F("PICKLEBALL")), rowitems, 4, cur, F("Scroll=Next"), F("Select=OK"));
 }
 
 void pTeams() {
@@ -71,14 +72,14 @@ void pTeams() {
     rowitems[tc] = rowbuf[tc];
     count = tc + 1;
   }
-  tftDrawMenu(FT(F("TEAMS")), rowitems, count, cur, F("E=Select B=Back"));
+  tftDrawMenu(FT(F("TEAMS")), rowitems, count, cur, F("Scroll=Next Hold=Back"), F("Select=OK"));
 }
 
 void pDetail(int8_t ti) {
   int8_t p1i = T[ti].p1, p2i = T[ti].p2;
   snprintf_P(titlebuf, sizeof(titlebuf), PSTR("%s  W:%d L:%d"), T[ti].name, T[ti].wins, T[ti].losses);
   loadFlashItems(DETAIL_ITEMS, 8);
-  tftDrawMenu(titlebuf, rowitems, 8, cur, F("E=Select B=Back"));
+  tftDrawMenu(titlebuf, rowitems, 8, cur, F("Scroll=Next Hold=Back"), F("Select=OK"));
 }
 
 void pPick(bool reassign) {
@@ -88,7 +89,7 @@ void pPick(bool reassign) {
   else                  title = FT(F("SELECT TEAM B"));
   int8_t tc = teamCount();
   for (int8_t n = 0; n < tc; n++) rowitems[n] = T[nthTeam(n)].name;
-  tftDrawMenu(title, rowitems, tc, cur, F("E=Select B=Back"));
+  tftDrawMenu(title, rowitems, tc, cur, F("Scroll=Next Hold=Back"), F("Select=OK"));
 }
 
 void pHitType() {
@@ -105,7 +106,7 @@ void pHitType() {
   strcpy_P(rowbuf[3], CONFIRM_ITEM);
   rowitems[3] = rowbuf[3];
 
-  tftDrawMenu(P[htPlayer].name, rowitems, 4, htCur, F("E=Cycle/Confirm"));
+  tftDrawMenu(P[htPlayer].name, rowitems, 4, htCur, F("Scroll=Next"), F("Select=Cycle/OK"));
 }
 
 void pGame() {
@@ -120,12 +121,14 @@ void pLBT() {
     for (int b = 0; b < n-a-1; b++)
       if (T[ord[b]].wins < T[ord[b+1]].wins) { int8_t t=ord[b]; ord[b]=ord[b+1]; ord[b+1]=t; }
   delay(150);
+  strcpy_P(rowbuf[0], PSTR("Name       W   L"));
+  rowitems[0] = rowbuf[0];
   for (int i = 0; i < n; i++) {
     int8_t ti = ord[i];
-    snprintf_P(rowbuf[i], sizeof(rowbuf[i]), PSTR("%-10s W:%d L:%d"), T[ti].name, T[ti].wins, T[ti].losses);
-    rowitems[i] = rowbuf[i];
+    snprintf_P(rowbuf[i+1], sizeof(rowbuf[i+1]), PSTR("%-10s W:%d L:%d"), T[ti].name, T[ti].wins, T[ti].losses);
+    rowitems[i+1] = rowbuf[i+1];
   }
-  tftDrawMenu(FT(F("TEAM LEADERS")), rowitems, n, -1, F("S=Players B=Back"));
+  tftDrawMenu(FT(F("TEAM LEADERS")), rowitems, n + 1, -1, F("Scroll=Swap Hold=Back"), F(""));
 }
 
 void pLBP() {
@@ -136,37 +139,42 @@ void pLBP() {
     for (int b = 0; b < n-a-1; b++)
       if (P[ord[b]].careerPts < P[ord[b+1]].careerPts) { int8_t t=ord[b]; ord[b]=ord[b+1]; ord[b+1]=t; }
   delay(150);
+  // PTS=career points total, AVG=points per match played, HI=best single-match score
+  strcpy_P(rowbuf[0], PSTR("Name      PTS/AVG/HI"));
+  rowitems[0] = rowbuf[0];
   for (int i = 0; i < n; i++) {
     int8_t pi = ord[i];
     uint8_t avg = P[pi].played > 0 ? (uint8_t)(P[pi].careerPts / P[pi].played) : 0;
-    snprintf_P(rowbuf[i], sizeof(rowbuf[i]), PSTR("%-9s %3d/%2d/%2d"), P[pi].name, P[pi].careerPts, avg, P[pi].highScore);
-    rowitems[i] = rowbuf[i];
+    snprintf_P(rowbuf[i+1], sizeof(rowbuf[i+1]), PSTR("%-9s %3d/%2d/%2d"), P[pi].name, P[pi].careerPts, avg, P[pi].highScore);
+    rowitems[i+1] = rowbuf[i+1];
   }
-  tftDrawMenu(FT(F("PLAYER LEADERS")), rowitems, n, -1, F("W=Teams B=Back"));
+  tftDrawMenu(FT(F("PLAYER LEADERS")), rowitems, n + 1, -1, F("Scroll=Swap Hold=Back"), F(""));
 }
 
 void pHist() {
   if (histCnt == 0) {
     strcpy_P(rowbuf[0], NO_RECORDS);
     rowitems[0] = rowbuf[0];
-    tftDrawMenu(FT(F("MATCH HISTORY")), rowitems, 1, -1, F("B=Back"));
+    tftDrawMenu(FT(F("MATCH HISTORY")), rowitems, 1, -1, F("Hold=Back"), F(""));
     return;
   }
   for (int8_t i = 0; i < (int8_t)histCnt; i++) {
-    int8_t idx = (int8_t)((histHead - histCnt + i + MAX_HIST) % MAX_HIST);
-    snprintf_P(rowbuf[i], sizeof(rowbuf[i]), PSTR("%s %d-%d %s"), H[idx].tA, H[idx].sA, H[idx].sB, H[idx].tB);
+    int8_t idx = (int8_t)((histHead - 1 - i + MAX_HIST * 2) % MAX_HIST);
+    snprintf_P(rowbuf[i], sizeof(rowbuf[i]), PSTR("#%-3u %s %d-%d %s"),
+               H[idx].matchNum, H[idx].tA, H[idx].sA, H[idx].sB, H[idx].tB);
     rowitems[i] = rowbuf[i];
   }
-  tftDrawMenu(FT(F("MATCH HISTORY")), rowitems, histCnt, cur, F("E=Detail B=Back"));
+  tftDrawMenu(FT(F("MATCH HISTORY")), rowitems, histCnt, cur, F("Scroll=Next Hold=Back"), F("Select=Detail"));
 }
 
 void pHistDet(int8_t idx) {
-  snprintf_P(rowbuf[0], sizeof(rowbuf[0]), PSTR("%s vs %s"), H[idx].tA, H[idx].tB);
-  snprintf_P(rowbuf[1], sizeof(rowbuf[1]), PSTR("Score: %d - %d"), H[idx].sA, H[idx].sB);
-  snprintf_P(rowbuf[2], sizeof(rowbuf[2]), PSTR("Rallies: %u"), H[idx].rallyCnt);
-  snprintf_P(rowbuf[3], sizeof(rowbuf[3]), PSTR("Winner: %s"), H[idx].aWon ? H[idx].tA : H[idx].tB);
-  rowitems[0]=rowbuf[0]; rowitems[1]=rowbuf[1]; rowitems[2]=rowbuf[2]; rowitems[3]=rowbuf[3];
-  tftDrawDetail(FT(F("MATCH DETAIL")), rowitems, 4, F("B=Back"));
+  snprintf_P(rowbuf[0], sizeof(rowbuf[0]), PSTR("Match #%u"), H[idx].matchNum);
+  snprintf_P(rowbuf[1], sizeof(rowbuf[1]), PSTR("%s vs %s"), H[idx].tA, H[idx].tB);
+  snprintf_P(rowbuf[2], sizeof(rowbuf[2]), PSTR("Score: %d - %d"), H[idx].sA, H[idx].sB);
+  snprintf_P(rowbuf[3], sizeof(rowbuf[3]), PSTR("Rallies: %u"), H[idx].rallyCnt);
+  snprintf_P(rowbuf[4], sizeof(rowbuf[4]), PSTR("Winner: %s"), H[idx].aWon ? H[idx].tA : H[idx].tB);
+  rowitems[0]=rowbuf[0]; rowitems[1]=rowbuf[1]; rowitems[2]=rowbuf[2]; rowitems[3]=rowbuf[3]; rowitems[4]=rowbuf[4];
+  tftDrawDetail(FT(F("MATCH DETAIL")), rowitems, 5, F("Hold=Back"), F(""));
 }
 
 void pWin(uint8_t wt) {
@@ -175,5 +183,5 @@ void pWin(uint8_t wt) {
   snprintf_P(rowbuf[0], sizeof(rowbuf[0]), PSTR("Winner: %s"), T[wti].name);
   snprintf_P(rowbuf[1], sizeof(rowbuf[1]), PSTR("%s %d - %d %s"), T[selA].name, rSA, rSB, T[selB].name);
   rowitems[0]=rowbuf[0]; rowitems[1]=rowbuf[1];
-  tftDrawDetail(FT(F("MATCH OVER")), rowitems, 2, F("E or B = Menu"));
+  tftDrawDetail(FT(F("MATCH OVER")), rowitems, 2, F("Hold=Menu"), F("Select=Menu"));
 }

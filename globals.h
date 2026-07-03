@@ -39,6 +39,7 @@ extern bool fZ, fOV, fN;
 
 // ── MATCH POINT ATTRIBUTION [team: 0=A 1=B][srvSlot-1] ────────
 extern uint8_t mPts[2][2];
+extern uint16_t totalMatches;   // lifetime match counter, persisted to EEPROM
 
 // ── TEXT INPUT ─────────────────────────────────────────────────
 extern char    ibuf[NAME_LEN];

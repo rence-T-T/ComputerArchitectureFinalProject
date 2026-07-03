@@ -24,8 +24,11 @@ extern Adafruit_ST7789 tft;
 void tftInit();
 void tftSplash(const char* line1, const char* line2);
 void tftDrawGame();
-void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footer);
-void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footer);
+// footerL is drawn under the Scroll button (left), footerR under the
+// Select button (right) - keeps on-screen text spatially matched to
+// which physical button does what.
+void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR);
+void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR);
 void tftLoading(const __FlashStringHelper* msg);
 void tftPrompt(const __FlashStringHelper* label, const char* current);
 void tftMessage(const __FlashStringHelper* msg);

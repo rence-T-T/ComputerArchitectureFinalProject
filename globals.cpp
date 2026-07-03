@@ -38,6 +38,7 @@ bool fZ = false, fOV = false, fN = false;
 
 // ── MATCH POINT ATTRIBUTION ────────────────────────────────────
 uint8_t mPts[2][2];
+uint16_t totalMatches = 0;
 
 // ── TEXT INPUT ─────────────────────────────────────────────────
 char    ibuf[NAME_LEN];

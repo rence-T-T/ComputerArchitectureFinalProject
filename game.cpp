@@ -342,6 +342,8 @@ void endMatch(uint8_t wt) {
   strncpy(H[histHead].tB, T[selB].name, NAME_LEN);
   H[histHead].sA = rSA; H[histHead].sB = rSB; H[histHead].aWon = (wt == 0);
   H[histHead].rallyCnt = rallyCount;
+  totalMatches++;
+  H[histHead].matchNum = totalMatches;
   histHead = (histHead + 1) % MAX_HIST;
   if (histCnt < MAX_HIST) histCnt++;
 

@@ -116,4 +116,4 @@
 
 // ── EEPROM ─────────────────────────────────────────────────────
 #define EEPROM_MAGIC 0xAB
-#define EEPROM_VER   0x04   // bumped: Player struct grew (hitType[3])
+#define EEPROM_VER   0x05   // bumped: MatchRec grew (matchNum), added totalMatches

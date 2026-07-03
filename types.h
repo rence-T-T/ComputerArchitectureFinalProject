@@ -41,6 +41,7 @@ struct MatchRec {
   char     tA[NAME_LEN], tB[NAME_LEN];
   uint8_t  sA, sB;
   uint16_t rallyCnt;
+  uint16_t matchNum;
   bool     aWon, valid;
 };
 

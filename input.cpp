@@ -376,7 +376,7 @@ void execDelConf(uint8_t op) {
     tftMessage(F("Team deleted"));
     st = ST_TEAMS; cur = 0; pTeams();
   }
-  if (op == OP_BCK) { st = ST_DETAIL; cur = 5; pDetail(detT); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_DETAIL; cur = 5; pDetail(detT); }
 }
 
 void execHitType(uint8_t op) {
@@ -470,17 +470,15 @@ void execRstConf(uint8_t op) {
     spawnBall();
     st = ST_GAME; pGame();
   }
-  if (op == OP_BCK) { st = ST_GAME; pGame(); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_GAME; pGame(); }
 }
 
 void execLeaveConf(uint8_t op) {
   if (op == OP_SEL) {
-    // Abandon the match - deliberately no saveAll(), matches never
-    // hit endMatch() so no score/history/career-pts get written.
     gRun = false;
     st = ST_MENU; cur = 0; pMenu();
   }
-  if (op == OP_BCK) { st = ST_GAME; pGame(); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_GAME; pGame(); }
 }
 
 void execFlushConf(uint8_t op) {
@@ -489,11 +487,11 @@ void execFlushConf(uint8_t op) {
     for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
     for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }
     histHead = 0; histCnt = 0; undoTop = -1;
-    saveAll();   // persist the wipe to EEPROM
+    saveAll();
     tftMessage(F("All data flushed"));
     st = ST_MENU; cur = 0; pMenu();
   }
-  if (op == OP_BCK) { st = ST_MENU; cur = 0; pMenu(); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
 // ── TEXT INPUT HANDLER ─────────────────────────────────────────

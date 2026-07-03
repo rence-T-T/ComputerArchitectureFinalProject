@@ -31,6 +31,31 @@ void tftSplash(const char* line1, const char* line2) {
   tft.print(line2);
 }
 
+// ── LEFT/RIGHT FOOTER HELPER ─────────────────────────────────────
+// Left text sits under the physical Scroll button (pin 2), right
+// text sits under Select (pin 3) - button position on the board now
+// maps directly to text position on screen.
+static uint16_t flashStrLen(const __FlashStringHelper* f) {
+  if (!f) return 0;
+  return (uint16_t)strlen_P((PGM_P)f);
+}
+
+static void printFooterLR(int16_t y, const __FlashStringHelper* left, const __FlashStringHelper* right) {
+  tft.setTextSize(1);
+  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
+  if (flashStrLen(left) > 0) {
+    tft.setCursor(4, y);
+    tft.print(left);
+  }
+  uint16_t rlen = flashStrLen(right);
+  if (rlen > 0) {
+    int16_t rx = TFT_W - 4 - (int16_t)(rlen * 6);   // 6px/char at textSize(1)
+    if (rx < 4) rx = 4;
+    tft.setCursor(rx, y);
+    tft.print(right);
+  }
+}
+
 void tftDrawGame() {
   tft.startWrite();
   tft.fillScreen(ST77XX_BLACK);
@@ -103,12 +128,13 @@ void tftDrawGame() {
   char buf2[22];
   snprintf_P(buf2, sizeof(buf2), PSTR("Rally:%u Z:%d"), rallyCount, (int)bZ);
   tft.print(buf2);
+  printFooterLR(fy + 22, F("Hold=Leave"), F(""));
 
   tft.endWrite();
 }
 
 // ── GENERIC MENU LIST ────────────────────────────────────────────
-void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footer) {
+void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR) {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextSize(2);
   tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
@@ -136,14 +162,11 @@ void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t sel
   }
 
   tft.drawFastHLine(0, footerY - 2, TFT_W, tft.color565(60, 60, 60));
-  tft.setTextSize(1);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(4, footerY + 4);
-  tft.print(footer);
+  printFooterLR(footerY + 4, footerL, footerR);
 }
 
 // ── GENERIC DETAIL / INFO SCREEN ──────────────────────────────────
-void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footer) {
+void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR) {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextSize(2);
   tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
@@ -164,9 +187,7 @@ void tftDrawDetail(const char* title, const char** lines, int8_t count, const __
   }
 
   tft.drawFastHLine(0, footerY - 2, TFT_W, tft.color565(60, 60, 60));
-  tft.setTextSize(1);
-  tft.setCursor(4, footerY + 4);
-  tft.print(footer);
+  printFooterLR(footerY + 4, footerL, footerR);
 }
 
 // ── BLOCKING LOADING FLASH ────────────────────────────────────
@@ -189,10 +210,10 @@ void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.setCursor(8, 110);
   tft.print(current);
   tft.print('_');
-  tft.setTextSize(1);
-  tft.setCursor(8, 170);
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.print(F("Type, E=Confirm"));
+  // Scroll (left button) picks the character / backs out; Select
+  // (right button) commits a character / finishes the whole name.
+  printFooterLR(170, F("Scroll=Char"), F("Select=Pick"));
+  printFooterLR(182, F("Hold=Back"),   F("Hold=Done"));
 }
 
 // ── 3-SECOND INFO FLASH ─────────────────────────────────────────
@@ -215,10 +236,9 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(8, 110);
   tft.print(line2);
-  tft.setTextSize(1);
-  tft.setCursor(8, 170);
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.print(F("E=Yes  B=No"));
+  // Scroll (left button) = No, Select (right button) = Yes - matches
+  // physical layout so no memorizing which press means what.
+  printFooterLR(170, F("Scroll=No"), F("Select=Yes"));
 }
 
 // ── AUDIO ──────────────────────────────────────────────────────
@@ -251,9 +271,15 @@ void pScore() {
 void pFlags() {
   // Placeholder for future MCP23017 digitalWrite calls.
 }
-
+// ── FLAGS (ALU-style status register) ───────────────────────────
+// val = the score just written (post ALU_add), win = ALU_win() result.
+// Mirrors a classic Z/N/V flags register: Z=zero, N=negative (unused
+// here since scores are unsigned, kept for symmetry), V=overflow/win.
 void setFlags(int val, bool win) {
-  fZ = (val == 0); fOV = win; fN = (val < 0); pFlags();
+  fZ  = (val == 0);
+  fN  = false;
+  fOV = win;
+  pFlags();
 }
 
 // ── ALU ────────────────────────────────────────────────────────
