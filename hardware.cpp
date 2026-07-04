@@ -347,7 +347,10 @@ void tftPrompt(const __FlashStringHelper* label, const char* current) {
 
 // ── AUDIO ──────────────────────────────────────────────────────
 void audio(uint8_t track) {
-  if (track) dfPlayer.play(track);
+  if (track) {
+    dfPlayer.play(track);
+    delay(100);   // give the DFPlayer time to register the command
+  }
 }
 
 // ── DFPlayer Mini ─────────────────────────────────────────────
@@ -357,7 +360,7 @@ DFPlayerMini_Fast dfPlayer;
 void dfInit() {
   dfSerial.begin(9600);
   delay(1000);   // let the DFPlayer Mini finish its own boot/SD-mount before we talk to it
-  dfPlayer.begin(dfSerial, /*ackFeedback=*/false);
+  dfPlayer.begin(dfSerial, /*ackFeedback=*/true);
   dfPlayer.volume(20);
   delay(100);    // small settle time after volume command before the next play()
 }

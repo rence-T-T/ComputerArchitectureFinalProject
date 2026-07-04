@@ -11,10 +11,10 @@
 struct CtrlCal { int16_t normal, up, down, left, right; };
 
 static const CtrlCal CTRL_CAL[4] PROGMEM = {
-  { 521, 15, 1009, 1006, 17 },   // P1A
-  { 513, 25, 1000, 1001, 26 },   // P1B
-  { 518, 10, 1014, 1012,  4 },   // P2A
-  { 513, 21, 1003, 1007, 11 },   // P2B
+  { 506, 36, 963, 968, 42 },   // P1A
+  { 504, 60, 958, 925, 90 },   // P1B
+  { 511, 54, 972, 969, 51 },   // P2A
+  { 506, 58, 960, 971, 40 },   // P2B
 };
 static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A4, A5 };
 
