@@ -1,262 +1,397 @@
 #include "hardware.h"
 #include "globals.h"
 #include "game.h"
+// DEBUG / DBG() now live in config.h (pulled in via hardware.h)
 
-// ── TFT (1.44" ST7735) ─────────────────────────────────────────
-// Wiring: VCC->5V  GND->GND  CS->10  RESET->8  A0(DC)->9
-//         SDA(MOSI)->11  SCK->13  LED->5V  (hardware SPI on the Uno)
-Adafruit_ST7735 tft(TFT_CS, TFT_DC, TFT_RST);
+// ── TFT (2.8" ST7789) ───────────────────────────────────────────
+Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
+
+// This panel bitwise-inverts every color word before displaying it
+// (see the note in hardware.h). Named ST77XX_* colors are already
+// pre-inverted constants, but ANY custom color built with
+// tft.color565(r,g,b) needs the same treatment - use this helper
+// instead of calling tft.color565() directly.
+static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
+  uint16_t c = tft.color565(r, g, b);
+  return (uint16_t)(~c);
+}
 
 // ── COURT RENDER SCALE ─────────────────────────────────────────
-static const int16_t SX   = 2;              // X scale - fills 120/128px, keep
-static const int16_t SY   = 4;              // Y scale - expanded to fill ~88px
-static const int16_t CX0  = (128 - CW * SX) / 2;  // = 4
-static const int16_t CY0  = 14;
-static const int16_t CWpx = CW * SX;        // 120
-static const int16_t CHpx = CH * SY;        // 88
+static const int16_t SX   = 5;
+static const int16_t SY   = 8;
+static const int16_t CX0  = (TFT_W - CW * SX) / 2;
+static const int16_t CY0  = 34;
+static const int16_t CWpx = CW * SX;
+static const int16_t CHpx = CH * SY;
 
 void tftInit() {
-  tft.initR(INITR_144GREENTAB);
-  tft.setRotation(0);
+  tft.init(240, 320);
+  tft.setRotation(1);
+  // invertDisplay() didn't correct this panel - color inversion is
+  // handled purely in software now (pre-inverted constants + rgb()).
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextWrap(false);
 }
 
 void tftSplash(const char* line1, const char* line2) {
   tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(1);
+  tft.setTextSize(2);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(4, 50);
+  tft.setCursor(8, 100);
   tft.print(line1);
-  tft.setCursor(4, 62);
+  tft.setCursor(8, 130);
   tft.print(line2);
 }
 
+// ── LEFT/RIGHT FOOTER HELPER ─────────────────────────────────────
+// Left text sits under the physical Scroll button (pin 2), right
+// text sits under Select (pin 3) - button position on the board now
+// maps directly to text position on screen.
+static uint16_t flashStrLen(const __FlashStringHelper* f) {
+  if (!f) return 0;
+  return (uint16_t)strlen_P((PGM_P)f);
+}
+
+static void printFooterLR(int16_t y, const __FlashStringHelper* left, const __FlashStringHelper* right) {
+  tft.setTextSize(1);
+  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
+  if (flashStrLen(left) > 0) {
+    tft.setCursor(4, y);
+    tft.print(left);
+  }
+  uint16_t rlen = flashStrLen(right);
+  if (rlen > 0) {
+    int16_t rx = TFT_W - 4 - (int16_t)(rlen * 6);   // 6px/char at textSize(1)
+    if (rx < 4) rx = 4;
+    tft.setCursor(rx, y);
+    tft.print(right);
+  }
+}
+
+// ── SHARED POPUP CORE ─────────────────────────────────────────
+// Every blocking screen (info message, yes/no confirm, point callout,
+// loading flash) is really the same two-line layout with an optional
+// footer, so they all now funnel through this one draw routine
+// instead of each carrying its own copy of the fillScreen/setCursor/
+// print boilerplate. line2 is a plain RAM string so callers that need
+// to splice in runtime data (like tftCallout's winner name) can just
+// snprintf into a stack buffer and pass it straight in.
+static char popBuf[24];
+static const char* popFS(const __FlashStringHelper* f) {
+  strncpy_P(popBuf, (PGM_P)f, sizeof(popBuf) - 1);
+  popBuf[sizeof(popBuf) - 1] = '\0';
+  return popBuf;
+}
+
+static void tftPopupDraw(const __FlashStringHelper* title, const char* line2,
+                          uint16_t titleColor,
+                          const __FlashStringHelper* footerL, const __FlashStringHelper* footerR) {
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextSize(2);
+  tft.setTextColor(titleColor, ST77XX_BLACK);
+  tft.setCursor(8, 80);
+  tft.print(title);
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(8, 110);
+  tft.print(line2);
+  printFooterLR(170, footerL, footerR);
+}
+
+// ── BLOCKING LOADING FLASH ────────────────────────────────────
+void tftLoading(const __FlashStringHelper* msg) {
+  tftPopupDraw(msg, "", ST77XX_WHITE, nullptr, nullptr);
+}
+
+// ── 3-SECOND INFO FLASH ─────────────────────────────────────────
+void tftMessage(const __FlashStringHelper* msg) {
+  tftPopupDraw(msg, "", ST77XX_YELLOW, nullptr, nullptr);
+  delay(3000);
+}
+
+// ── YES/NO CONFIRM SCREEN ───────────────────────────────────────
+void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
+  // Scroll (left button) = No, Select (right button) = Yes - matches
+  // physical layout so no memorizing which press means what.
+  tftPopupDraw(title, popFS(line2), ST77XX_CYAN, F("Scroll=No"), F("Select=Yes"));
+}
+
+// ── POINT CALLOUT ────────────────────────────────────────────────
+// Brief blocking flash fired the instant a point is decided, so it's
+// always clear WHY the rally ended and which team it was awarded to.
+void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam) {
+  const char* winnerName = (winningTeam == 0) ? T[selA].name : T[selB].name;
+  char buf[24];
+  snprintf_P(buf, sizeof(buf), PSTR("Rally: %s"), winnerName);
+  tftPopupDraw(reason, buf, ST77XX_YELLOW, nullptr, nullptr);
+  delay(1200);
+}
+
 void tftDrawGame() {
+  tft.startWrite();
   tft.fillScreen(ST77XX_BLACK);
 
-  // Header
-  tft.setTextSize(1);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(2, 2);
-  char buf[22];
-  snprintf(buf, sizeof(buf), "A:%02d S%d B:%02d", rSA, rSrv, rSB);
-  tft.print(buf);
+  // ── PADDLE / PLAYER COLOR PALETTE ───────────────────────────────
+  // Declared once here so the header score row and the paddles
+  // drawn further down always stay in sync. Built through rgb() so
+  // they render as true colors on this bitwise-inverting panel.
+  uint16_t colA1 = ST77XX_BLUE;
+  uint16_t colA2 = rgb(255, 140, 0);   // orange
+  uint16_t colB1 = ST77XX_RED;
+  uint16_t colB2 = rgb(160, 0, 200);   // purple
 
-  // Inbounds pixel region - used by every line below
+  // ── 4-COLUMN LAYOUT (used by both header rows and the footer
+  // coordinate row) - spreads content across the full 320px width
+  // instead of clumping everything on the left.
+  static const int16_t COL[4] = { 4, 82, 160, 238 };
+
+  // ── HEADER ROW 1: team scores / server / rally count ────────────
+  tft.setTextSize(1);
+  char h0[10], h1[10], h2[10], h3[10];
+  snprintf_P(h0, sizeof(h0), PSTR("A:%02d"),  rSA);
+  snprintf_P(h1, sizeof(h1), PSTR("Srv:%d"),  rSrv);
+  snprintf_P(h2, sizeof(h2), PSTR("B:%02d"),  rSB);
+  snprintf_P(h3, sizeof(h3), PSTR("R:%u"),    rallyCount);
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(COL[0], 4); tft.print(h0);
+  tft.setCursor(COL[1], 4); tft.print(h1);
+  tft.setCursor(COL[2], 4); tft.print(h2);
+  tft.setCursor(COL[3], 4); tft.print(h3);
+
+  // ── HEADER ROW 2: per-player score, color-matched to each paddle ─
+  // mPts[team][slot] tracks points credited while that roster slot
+  // (P1/P2) was serving - see resolvePt() in game.cpp - so
+  // mPts[0][0]=A1, mPts[0][1]=A2, mPts[1][0]=B1, mPts[1][1]=B2,
+  // matching drawPaddle()'s labels one-to-one.
+  char s0[8], s1[8], s2[8], s3[8];
+  snprintf_P(s0, sizeof(s0), PSTR("A1:%d"), mPts[0][0]);
+  snprintf_P(s1, sizeof(s1), PSTR("A2:%d"), mPts[0][1]);
+  snprintf_P(s2, sizeof(s2), PSTR("B1:%d"), mPts[1][0]);
+  snprintf_P(s3, sizeof(s3), PSTR("B2:%d"), mPts[1][1]);
+  tft.setTextColor(colA1, ST77XX_BLACK); tft.setCursor(COL[0], 15); tft.print(s0);
+  tft.setTextColor(colA2, ST77XX_BLACK); tft.setCursor(COL[1], 15); tft.print(s1);
+  tft.setTextColor(colB1, ST77XX_BLACK); tft.setCursor(COL[2], 15); tft.print(s2);
+  tft.setTextColor(colB2, ST77XX_BLACK); tft.setCursor(COL[3], 15); tft.print(s3);
+
+  tft.drawFastHLine(0, 26, TFT_W, rgb(60, 60, 60));
+
   int16_t ibx = CX0 + BASELINE_A  * SX;
   int16_t iby = CY0 + Y_IN_MIN    * SY;
   int16_t ibw = (BASELINE_B - BASELINE_A + 1) * SX;
   int16_t ibh = (Y_IN_MAX   - Y_IN_MIN   + 1) * SY;
 
-  // Outer out-zone boundary
-  tft.drawRect(CX0, CY0, CWpx, CHpx, tft.color565(50, 50, 50));
+  tft.drawRect(CX0, CY0, CWpx, CHpx, rgb(50, 50, 50));
 
-  // Inner in-bounds boundary
+  int16_t clineY = CY0 + 11 * SY - 1;   // 2px centered on the row10/row11 boundary
+  uint16_t clineColor = rgb(120, 120, 120);
+  tft.fillRect(CX0 + BASELINE_A * SX, clineY, (NVZ_L_START - BASELINE_A) * SX, 2, clineColor);
+  tft.fillRect(CX0 + NVZ_R_END  * SX, clineY, (BASELINE_B - NVZ_R_END + 1) * SX, 2, clineColor);
+
+  int16_t netX = CX0 + NET_X * SX - 1;   // 2px centered on the column29/30 boundary
+  tft.fillRect(netX, iby, 2, ibh, ST77XX_WHITE);
+  
+  tft.drawFastVLine(CX0 + NVZ_L_START * SX, iby, ibh, 0x6DBF);
+  tft.drawFastVLine(CX0 + NVZ_R_END   * SX, iby, ibh, 0x6DBF);
+
   tft.drawRect(ibx, iby, ibw, ibh, ST77XX_WHITE);
 
-  // Net - inbounds only, not through out zone
-  tft.drawFastVLine(CX0 + NET_X * SX, iby, ibh, ST77XX_WHITE);
+  int16_t padH = (PAD_HALF * 2 + 1) * SY;
 
-  // Kitchen lines - inbounds only
-  tft.drawFastVLine(CX0 + NVZ_L_START * SX, iby, ibh, ST77XX_CYAN);
-  tft.drawFastVLine(CX0 + NVZ_R_END   * SX, iby, ibh, ST77XX_CYAN);
+  // Paddle "a" is always driven by a team's P1, paddle "b" by P2,
+  // regardless of the swap flags (those only affect Y/serve side).
+  int8_t a1i = (selA >= 0) ? T[selA].p1 : -1;
+  int8_t a2i = (selA >= 0) ? T[selA].p2 : -1;
+  int8_t b1i = (selB >= 0) ? T[selB].p1 : -1;
+  int8_t b2i = (selB >= 0) ? T[selB].p2 : -1;
+  const char* nameA1 = (a1i >= 0 && P[a1i].active) ? P[a1i].name : "A1";
+  const char* nameA2 = (a2i >= 0 && P[a2i].active) ? P[a2i].name : "A2";
+  const char* nameB1 = (b1i >= 0 && P[b1i].active) ? P[b1i].name : "B1";
+  const char* nameB2 = (b2i >= 0 && P[b2i].active) ? P[b2i].name : "B2";
 
-  // Service centerline - left side (baseline to kitchen), right side (kitchen to baseline)
-  // skips the kitchen/NVZ area as per real pickleball court markings
-  int16_t clineY = CY0 + ((Y_IN_MIN + Y_IN_MAX) * SY) / 2 + 2;
-  int16_t clineColor = tft.color565(120, 120, 120);
-  tft.drawFastHLine(
-    CX0 + BASELINE_A   * SX, clineY,
-    (NVZ_L_START - BASELINE_A) * SX, clineColor);
-  tft.drawFastHLine(
-    CX0 + NVZ_R_END    * SX, clineY,
-    (BASELINE_B - NVZ_R_END + 1) * SX, clineColor);
-
-  // ── PADDLES ─────────────────────────────────────────────────
-  // 4 distinct player colors
-  uint16_t colA1 = ST77XX_BLUE;
-  uint16_t colA2 = tft.color565(0, 180, 255);   // sky blue
-  uint16_t colB1 = ST77XX_RED;
-  uint16_t colB2 = ST77XX_YELLOW;
-
-  // Each paddle is 3 cells tall (PAD_HALF=1 so top/mid/bot = 3 rows).
-  // Section divider lines are drawn in white between each cell.
-  int16_t padH = (PAD_HALF * 2 + 1) * SY;       // 3 * 4 = 12px
-
-  auto drawPaddle = [&](int8_t cx, int8_t centerY, uint16_t color) {
+  auto drawPaddle = [&](int8_t cx, int8_t centerY, uint16_t color, const char* label) {
     int16_t px = CX0 + cx      * SX;
     int16_t py = CY0 + (centerY - PAD_HALF) * SY;
     tft.fillRect(px, py, SX, padH, color);
-    // divider between top and mid section
-    tft.drawFastHLine(px, py + SY,       SX, ST77XX_WHITE);
-    // divider between mid and bot section
-    tft.drawFastHLine(px, py + SY * 2,   SX, ST77XX_WHITE);
+    tft.drawFastHLine(px, py + SY,     SX, ST77XX_WHITE);
+    tft.drawFastHLine(px, py + SY * 2, SX, ST77XX_WHITE);
+
+    // Name tag color-matched to the paddle, so name/color/position
+    // read as one unit at a glance. Flips below the paddle if there's
+    // no room above (near the top edge of the court).
+    tft.setTextSize(1);
+    tft.setTextColor(color, ST77XX_BLACK);
+    int16_t ly = py - 9;
+    if (ly < 26) ly = py + padH + 1;
+    tft.setCursor(px - 2, ly);
+    tft.print(label);
   };
 
-  drawPaddle(p1aX, p1aY, colA1);
-  drawPaddle(p1bX, p1bY, colA2);
-  drawPaddle(p2aX, p2aY, colB1);
-  drawPaddle(p2bX, p2bY, colB2);
+  drawPaddle(p1aX, p1aY, colA1, nameA1);
+  drawPaddle(p1bX, p1bY, colA2, nameA2);
+  drawPaddle(p2aX, p2aY, colB1, nameB1);
+  drawPaddle(p2bX, p2bY, colB2, nameB2);
 
-  // Ball
   char cs = ballColorState();
   uint16_t ballColor;
   switch (cs) {
-    case 'G': ballColor = ST77XX_GREEN;                break;
-    case 'g': ballColor = tft.color565(150, 255, 150); break;
-    case 'W': ballColor = ST77XX_WHITE;                break;
-    case 'r': ballColor = tft.color565(255, 150, 150); break;
-    default:  ballColor = ST77XX_RED;                  break;
+    case 'G': ballColor = ST77XX_GREEN;        break;
+    case 'g': ballColor = rgb(150, 255, 150);  break;
+    case 'W': ballColor = ST77XX_WHITE;        break;
+    case 'r': ballColor = rgb(255, 150, 150);  break;
+    default:  ballColor = ST77XX_RED;          break;
   }
-  tft.fillRect(CX0 + bX * SX - 1, CY0 + bY * SY - 1, 3, 3, ballColor);
+  tft.fillRect(CX0 + bX * SX - 2, CY0 + bY * SY - 3, 4, 6, ballColor);
 
-  // Footer - anchored just below court
-  int16_t fy = CY0 + CHpx + 2;
-  tft.drawFastHLine(0, fy - 1, 128, tft.color565(60, 60, 60));
-  const char* ph;
-  if      (rPhase == RP_SERVE)        ph = "SERVE";
-  else if (rPhase == RP_FIRST_BOUNCE) ph = "MUST BOUNCE";
-  else                                ph = "FREE PLAY";
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(2, fy);
-  tft.print(ph);
-  tft.setCursor(2, fy + 10);
-  char buf2[22];
-  snprintf(buf2, sizeof(buf2), "Rally:%u Z:%d", rallyCount, (int)bZ);
-  tft.print(buf2);
-}
-// ── GENERIC MENU LIST ────────────────────────────────────────────
-// 8px font rows: title at y=2, list starts y=16, ~10px per row,
-// footer pinned at y=118 (just above bottom edge).
-void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const char* footer) {
-  tft.fillScreen(ST77XX_BLACK);
+  // ── FOOTER ROW 1: rally phase + ball position, spread across width
+  int16_t fy = CY0 + CHpx + 6;
+  tft.drawFastHLine(0, fy - 2, TFT_W, rgb(60, 60, 60));
+  const __FlashStringHelper* ph;
+  if      (rPhase == RP_SERVE)        ph = F("SERVE");
+  else if (rPhase == RP_FIRST_BOUNCE) ph = F("BOUNCE");
+  else                                ph = F("FREE");
   tft.setTextSize(1);
-  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(2, 2);
-  tft.print(title);
-  tft.drawFastHLine(0, 11, 128, tft.color565(60, 60, 60));
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(COL[0], fy);
+  tft.print(ph);
+  char ballBuf[20];
+  snprintf_P(ballBuf, sizeof(ballBuf), PSTR("Ball(%d,%d,%d)"), bX, bY, (int)bZ);
+  tft.setCursor(COL[1], fy);
+  tft.print(ballBuf);
 
-  const int8_t maxRows = 9;            // (118-16)/10 ≈ 10, keep one row margin
+  // ── FOOTER ROW 2: raw paddle coordinates, one per column ─────────
+  char c0[14], c1[14], c2[14], c3[14];
+  snprintf_P(c0, sizeof(c0), PSTR("A1(%d,%d)"), p1aX, p1aY);
+  snprintf_P(c1, sizeof(c1), PSTR("A2(%d,%d)"), p1bX, p1bY);
+  snprintf_P(c2, sizeof(c2), PSTR("B1(%d,%d)"), p2aX, p2aY);
+  snprintf_P(c3, sizeof(c3), PSTR("B2(%d,%d)"), p2bX, p2bY);
+  tft.setCursor(COL[0], fy + 10); tft.print(c0);
+  tft.setCursor(COL[1], fy + 10); tft.print(c1);
+  tft.setCursor(COL[2], fy + 10); tft.print(c2);
+  tft.setCursor(COL[3], fy + 10); tft.print(c3);
+
+  tft.endWrite();
+}
+
+// ── GENERIC MENU LIST ────────────────────────────────────────────
+void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR) {
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextSize(2);
+  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
+  tft.setCursor(4, 4);
+  tft.print(title);
+  tft.drawFastHLine(0, 24, TFT_W, rgb(60, 60, 60));
+
+  const int16_t rowY0    = 30;
+  const int16_t rowH     = 20;
+  const int16_t footerY  = TFT_H - 20;
+  const int8_t  maxRows  = (footerY - rowY0) / rowH;
+
   int8_t start = 0;
   if (selected >= maxRows) start = selected - maxRows + 1;
 
+  tft.setTextSize(2);
   for (int8_t i = 0; i < maxRows && (start + i) < count; i++) {
     int8_t idx = start + i;
-    int16_t y = 16 + i * 10;
+    int16_t y = rowY0 + i * rowH;
     bool hi = (idx == selected);
     tft.setTextColor(hi ? ST77XX_BLACK : ST77XX_WHITE, hi ? ST77XX_WHITE : ST77XX_BLACK);
-    if (hi) tft.fillRect(0, y - 1, 128, 9, ST77XX_WHITE);
-    tft.setCursor(3, y);
+    if (hi) tft.fillRect(0, y - 2, TFT_W, rowH - 2, ST77XX_WHITE);
+    tft.setCursor(6, y);
     tft.print(items[idx]);
   }
 
-  tft.drawFastHLine(0, 116, 128, tft.color565(60, 60, 60));
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(2, 118);
-  tft.print(footer);
+  tft.drawFastHLine(0, footerY - 2, TFT_W, rgb(60, 60, 60));
+  printFooterLR(footerY + 4, footerL, footerR);
 }
 
 // ── GENERIC DETAIL / INFO SCREEN ──────────────────────────────────
-void tftDrawDetail(const char* title, const char** lines, int8_t count, const char* footer) {
+void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR) {
   tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(1);
+  tft.setTextSize(2);
   tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(2, 2);
+  tft.setCursor(4, 4);
   tft.print(title);
-  tft.drawFastHLine(0, 11, 128, tft.color565(60, 60, 60));
+  tft.drawFastHLine(0, 24, TFT_W, rgb(60, 60, 60));
 
-  for (int8_t i = 0; i < count && i < 9; i++) {
+  const int16_t rowY0   = 30;
+  const int16_t rowH    = 20;
+  const int16_t footerY = TFT_H - 20;
+  const int8_t  maxRows = (footerY - rowY0) / rowH;
+
+  tft.setTextSize(2);
+  for (int8_t i = 0; i < count && i < maxRows; i++) {
     tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-    tft.setCursor(3, 16 + i * 10);
+    tft.setCursor(6, rowY0 + i * rowH);
     tft.print(lines[i]);
   }
 
-  tft.drawFastHLine(0, 116, 128, tft.color565(60, 60, 60));
-  tft.setCursor(2, 118);
-  tft.print(footer);
-}
-
-// ── BLOCKING LOADING FLASH ────────────────────────────────────
-// Used only around genuinely heavy ops (EEPROM save/load, sorts).
-void tftLoading(const __FlashStringHelper* msg) {
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(1);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(4, 56);
-  tft.print(msg);
+  tft.drawFastHLine(0, footerY - 2, TFT_W, rgb(60, 60, 60));
+  printFooterLR(footerY + 4, footerL, footerR);
 }
 
 // ── TEXT-ENTRY PROMPT ──────────────────────────────────────────
 void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(1);
+  tft.setTextSize(2);
   tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(4, 40);
+  tft.setCursor(8, 80);
   tft.print(label);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(4, 54);
+  tft.setCursor(8, 110);
   tft.print(current);
   tft.print('_');
-  tft.setCursor(4, 100);
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.print(F("Type, E=Confirm"));
+  // Scroll (left button) picks the character / backs out; Select
+  // (right button) commits a character / finishes the whole name.
+  printFooterLR(170, F("Scroll=Char"), F("Select=Pick"));
+  printFooterLR(182, F("Hold=Back"),   F("Hold=Done"));
 }
-
-// ── 3-SECOND INFO FLASH ─────────────────────────────────────────
-// Blocks for a fixed window, then returns. Caller is responsible
-// for re-rendering the real screen afterward.
-void tftMessage(const __FlashStringHelper* msg) {
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(1);
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.setCursor(4, 56);
-  tft.print(msg);
-  delay(3000);
-}
-
-// ── YES/NO CONFIRM SCREEN ───────────────────────────────────────
-// Draws and returns immediately - it does NOT wait internally.
-// The state machine (ST_DEL_CONF / ST_RST_CONF) handles the actual
-// E/B input on the next decode() call, same as today.
-void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(1);
-  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(4, 40);
-  tft.print(title);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(4, 54);
-  tft.print(line2);
-  tft.setCursor(4, 100);
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.print(F("E=Yes  B=No"));
-}
-
 
 // ── AUDIO ──────────────────────────────────────────────────────
-void audio(const __FlashStringHelper* e) {
-  Serial.print(F("[AUDIO] ")); Serial.println(e);
+void audio(uint8_t track) {
+  if (track) {
+    dfPlayer.play(track);
+    delay(100);   // give the DFPlayer time to register the command
+  }
+}
+
+// ── DFPlayer Mini ─────────────────────────────────────────────
+SoftwareSerial dfSerial(4, 5);
+DFPlayerMini_Fast dfPlayer;
+
+void dfInit() {
+  dfSerial.begin(9600);
+  delay(1000);   // let the DFPlayer Mini finish its own boot/SD-mount before we talk to it
+  dfPlayer.begin(dfSerial, /*ackFeedback=*/true);
+  dfPlayer.volume(20);
+  delay(100);    // small settle time after volume command before the next play()
 }
 
 // ── 7-SEG SIMULATION ───────────────────────────────────────────
+// Placeholder only - real hardware target is 74HC595 shiftOut, not Serial.
+// Collapsed into a single buffer + one Serial call instead of multiple
+// print()/println() calls, since each distinct print() overload used
+// (char, int, etc.) pulls its own code into the binary. One snprintf_P
+// and one println() call cuts that down to a single overload.
 void pScore() {
-  Serial.print(F("[7SEG] "));
-  if (rSA < 10) Serial.print('0'); Serial.print(rSA);
-  Serial.print(F(" | S:")); Serial.print(rSrv);
-  Serial.print(F(" | "));
-  if (rSB < 10) Serial.print('0'); Serial.println(rSB);
+  char buf[16];
+  snprintf_P(buf, sizeof(buf), PSTR("[7SEG] %02d|S:%d|%02d"), rSA, rSrv, rSB);
+  Serial.println(buf);
 }
 
 // ── FLAGS ──────────────────────────────────────────────────────
+// No Serial output - only pScore() feeds the shift registers for now.
+// This stays a stub until the MCP23017 wiring for fZ/fOV/fN goes in.
 void pFlags() {
-  Serial.print(F("[FLAGS] Z=")); Serial.print(fZ  ? '1' : '0');
-  Serial.print(F(" OV="));      Serial.print(fOV ? '1' : '0');
-  Serial.print(F(" N="));       Serial.println(fN  ? '1' : '0');
+  // Placeholder for future MCP23017 digitalWrite calls.
 }
-
+// ── FLAGS (ALU-style status register) ───────────────────────────
+// val = the score just written (post ALU_add), win = ALU_win() result.
+// Mirrors a classic Z/N/V flags register: Z=zero, N=negative (unused
+// here since scores are unsigned, kept for symmetry), V=overflow/win.
 void setFlags(int val, bool win) {
-  fZ = (val == 0); fOV = win; fN = (val < 0); pFlags();
+  fZ  = (val == 0);
+  fN  = false;
+  fOV = win;
+  pFlags();
 }
 
 // ── ALU ────────────────────────────────────────────────────────

@@ -5,57 +5,221 @@
 #include "ui.h"
 #include "game.h"
 #include "storage.h"
+#include <avr/pgmspace.h>
 
-// ── FETCH ──────────────────────────────────────────────────────
-uint8_t fetch(char c) {
-  if (c == 'z' || c == 'Z') return OP_UND;
-  if (c == 'x' || c == 'X') return OP_RST;
+// ── ANALOG PADDLE CONTROLLERS ───────────────────────────────────
+struct CtrlCal { int16_t normal, up, down, left, right; };
 
-  if (st == ST_GAME) {
-    switch (c) {
-      case 'w': case 'W': return OP_P1A_U;
-      case 'a': case 'A': return OP_P1A_L;
-      case 's': case 'S': return OP_P1A_D;
-      case 'd': case 'D': return OP_P1A_R;
+static const CtrlCal CTRL_CAL[4] PROGMEM = {
+  { 506, 36, 963, 968, 42 },   // P1A
+  { 504, 60, 958, 925, 90 },   // P1B
+  { 511, 54, 972, 969, 51 },   // P2A
+  { 506, 58, 960, 971, 40 },   // P2B
+};
+static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A4, A5 };
 
-      case 'f': case 'F': return OP_P1B_U;
-      case 'e': case 'E': return OP_P1B_L;
-      case 'r': case 'R': return OP_P1B_D;
-      case 't': case 'T': return OP_P1B_R;
+static uint8_t classifyDir(int16_t raw, uint8_t idx) {
+  CtrlCal cal;
+  memcpy_P(&cal, &CTRL_CAL[idx], sizeof(CtrlCal));
+  int16_t d[5] = {
+    (int16_t)abs(raw - cal.normal),
+    (int16_t)abs(raw - cal.up),
+    (int16_t)abs(raw - cal.down),
+    (int16_t)abs(raw - cal.left),
+    (int16_t)abs(raw - cal.right),
+  };
+  uint8_t best = 0;
+  for (uint8_t i = 1; i < 5; i++) if (d[i] < d[best]) best = i;
+  return best;
+}
 
-      case 'y': case 'Y': return OP_P2A_U;
-      case 'g': case 'G': return OP_P2A_L;
-      case 'h': case 'H': return OP_P2A_D;
-      case 'j': case 'J': return OP_P2A_R;
+void pollGameControllers() {
+  int16_t raw[4];
+  for (uint8_t i = 0; i < 4; i++) {
+    uint8_t pin = pgm_read_byte(&CTRL_PIN[i]);
+    raw[i] = analogRead(pin);
+  }
 
-      case 'k': case 'K': return OP_P2B_U;
-      case 'u': case 'U': return OP_P2B_L;
-      case 'i': case 'I': return OP_P2B_D;
-      case 'o': case 'O': return OP_P2B_R;
-
-      default: return OP_BAD;
+  int8_t qY[4] = {0,0,0,0};
+  int8_t qX[4] = {0,0,0,0};
+  for (uint8_t i = 0; i < 4; i++) {
+    switch (classifyDir(raw[i], i)) {
+      case 1: qY[i] = -1; break;
+      case 2: qY[i] =  1; break;
+      case 3: qX[i] = -1; break;
+      case 4: qX[i] =  1; break;
+      default: break;
     }
   }
 
-  switch (c) {
-    case 'w': case 'W': return OP_UP;
-    case 's': case 'S': return OP_DN;
-    case 'e': case 'E': return OP_SEL;
-    case 'b': case 'B': return OP_BCK;
-    default:             return OP_BAD;
+  qP1aY = qY[0]; qP1aX = qX[0];
+  qP1bY = qY[1]; qP1bX = qX[1];
+  qP2aY = qY[2]; qP2aX = qX[2];
+  qP2bY = qY[3]; qP2bX = qX[3];
+}
+
+// ── PHYSICAL BUTTONS (menu/system controls) ─────────────────────
+enum BtnEvent : uint8_t { BTN_NONE, BTN_SHORT, BTN_LONG };
+
+struct BtnState {
+  uint8_t       pin;
+  int           lastReading;
+  int           stable;
+  unsigned long lastChange;
+  unsigned long pressStart;
+  bool          longFired;
+};
+
+static BtnState btnScroll = { PIN_SCROLL, HIGH, HIGH, 0, 0, false };
+static BtnState btnSelect = { PIN_SELECT, HIGH, HIGH, 0, 0, false };
+static BtnState btnUndo   = { PIN_UNDO,   HIGH, HIGH, 0, 0, false };
+static BtnState btnReset  = { PIN_RESET,  HIGH, HIGH, 0, 0, false };
+
+void buttonsInit() {
+  pinMode(PIN_SCROLL, INPUT_PULLUP);
+  pinMode(PIN_SELECT, INPUT_PULLUP);
+  pinMode(PIN_UNDO,   INPUT_PULLUP);
+  pinMode(PIN_RESET,  INPUT_PULLUP);
+}
+
+// Debounced short/long press. Buttons are active-LOW (INPUT_PULLUP).
+// Long-press fires once, the instant the hold crosses the threshold,
+// while still held down. Short-press fires on release, but only if a
+// long-press hasn't already fired for that hold.
+static BtnEvent updateButton(BtnState &b) {
+  int reading = digitalRead(b.pin);
+  unsigned long now = millis();
+
+  if (reading != b.lastReading) {
+    b.lastChange  = now;
+    b.lastReading = reading;
   }
+
+  if (now - b.lastChange > BTN_DEBOUNCE_MS && reading != b.stable) {
+    b.stable = reading;
+    if (b.stable == LOW) {
+      b.pressStart = now;
+      b.longFired  = false;
+    } else if (!b.longFired) {
+      return BTN_SHORT;
+    }
+  }
+
+  if (b.stable == LOW && !b.longFired && (now - b.pressStart > BTN_LONGPRESS_MS)) {
+    b.longFired = true;
+    return BTN_LONG;
+  }
+  return BTN_NONE;
+}
+
+// ── LETTER PICKER (name entry via scroll+select) ─────────────────
+static const char CHARSET[] PROGMEM = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+#define CHARSET_LEN ((int8_t)(sizeof(CHARSET) - 1))
+static uint8_t curCharIdx = 0;
+
+static void redrawPrompt() {
+  char disp[NAME_LEN + 1];
+  int8_t n = ilen;
+  if (n > NAME_LEN - 1) n = NAME_LEN - 1;
+  memcpy(disp, ibuf, n);
+  disp[n]     = (char)pgm_read_byte(&CHARSET[curCharIdx]);
+  disp[n + 1] = '\0';
+
+  switch (st) {
+    case ST_ADD_TN: tftPrompt(F("Team name:"),     disp); break;
+    case ST_ADD_P1: tftPrompt(F("Player 1 name:"), disp); break;
+    case ST_ADD_P2: tftPrompt(F("Player 2 name:"), disp); break;
+    case ST_EDT_TN: tftPrompt(F("New team name:"), disp); break;
+    case ST_EDT_P1: tftPrompt(F("New P1 name:"),   disp); break;
+    case ST_EDT_P2: tftPrompt(F("New P2 name:"),   disp); break;
+    default: break;
+  }
+}
+
+static void beginTextEntry() {
+  ilen = 0;
+  curCharIdx = 0;
+  iMode = true;
+  redrawPrompt();
+}
+
+static void cycleChar() {
+  curCharIdx = (curCharIdx + 1) % CHARSET_LEN;
+  redrawPrompt();
+}
+
+static void confirmChar() {
+  if (ilen < NAME_LEN - 1) {
+    ibuf[ilen++] = (char)pgm_read_byte(&CHARSET[curCharIdx]);
+    curCharIdx = 0;
+  }
+  redrawPrompt();
+}
+
+static void cancelTextEntry() {
+  iMode = false;
+  switch (st) {
+    case ST_ADD_TN: case ST_ADD_P1: case ST_ADD_P2:
+      st = ST_TEAMS; cur = 0; pTeams(); break;
+    case ST_EDT_TN: st = ST_DETAIL; cur = 0; pDetail(editT); break;
+    case ST_EDT_P1: st = ST_DETAIL; cur = 1; pDetail(editT); break;
+    case ST_EDT_P2: st = ST_DETAIL; cur = 2; pDetail(editT); break;
+    default: st = ST_MENU; cur = 0; pMenu(); break;
+  }
+}
+
+static void backspaceChar() {
+  if (ilen > 0) {
+    ilen--;
+    curCharIdx = 0;
+    redrawPrompt();
+  } else {
+    cancelTextEntry();
+  }
+}
+
+static void finishTextEntry() {
+  ibuf[ilen] = '\0';
+  iMode = false;
+  onText();
+}
+
+void pollButtons() {
+  BtnEvent evScroll = updateButton(btnScroll);
+  BtnEvent evSelect = updateButton(btnSelect);
+  BtnEvent evUndo   = updateButton(btnUndo);
+  BtnEvent evReset  = updateButton(btnReset);
+
+  if (evScroll != BTN_NONE || evSelect != BTN_NONE || evUndo != BTN_NONE || evReset != BTN_NONE) {
+    audio(SND_BUTTON);
+  }
+
+  if (iMode) {
+    if      (evScroll == BTN_SHORT) cycleChar();
+    else if (evScroll == BTN_LONG)  backspaceChar();
+    if      (evSelect == BTN_SHORT) confirmChar();
+    else if (evSelect == BTN_LONG)  finishTextEntry();
+    return;
+  }
+
+  if (evUndo   == BTN_SHORT) decode(OP_UND);
+  if (evReset  == BTN_SHORT) decode(OP_RST);
+  if (evReset  == BTN_LONG)  decode(OP_FLUSH);
+  if (evScroll == BTN_SHORT) decode(OP_DN);
+  if (evScroll == BTN_LONG)  decode(OP_BCK);
+  if (evSelect == BTN_SHORT) decode(OP_SEL);
 }
 
 static void redrawCurrent() {
   switch (st) {
-    case ST_MENU:     pMenu();          break;
-    case ST_TEAMS:     pTeams();         break;
-    case ST_DETAIL:    pDetail(detT);    break;
-    case ST_GAME:      pGame();          break;
-    case ST_LB_T:      pLBT();           break;
-    case ST_LB_P:      pLBP();           break;
-    case ST_HIST:      pHist();          break;
-    case ST_HIST_DET:  pHistDet(histDet);break;
+    case ST_MENU:      pMenu();           break;
+    case ST_TEAMS:      pTeams();          break;
+    case ST_DETAIL:     pDetail(detT);     break;
+    case ST_GAME:       pGame();           break;
+    case ST_LB_T:       pLBT();            break;
+    case ST_LB_P:       pLBP();            break;
+    case ST_HIST:       pHist();           break;
+    case ST_HIST_DET:   pHistDet(histDet); break;
     default: break;
   }
 }
@@ -64,8 +228,7 @@ static void redrawCurrent() {
 void decode(uint8_t op) {
   if (op == OP_UND) {
     if (undoTop < 0) {
-      fN = true; pFlags(); audio(F("UNDO_FAIL"));
-      Serial.println(F("[!] Nothing to undo"));
+      fN = true; pFlags();
       tftMessage(F("Nothing to undo"));
       redrawCurrent();
     } else {
@@ -80,35 +243,44 @@ void decode(uint8_t op) {
       resetPosA();
       resetPosB();
       undoTop--;
-      setFlags(0, false); audio(F("UNDO")); pScore();
+      setFlags(0, false); pScore();
       if (st == ST_GAME) pGame();
     }
     return;
   }
   if (op == OP_RST && st == ST_GAME) {
     st = ST_RST_CONF;
-    Serial.println(F("--- RESET SCORES? E=Yes  B=No ---"));
     tftConfirm(F("RESET SCORES?"), F(""));
+    return;
+  }
+  if (op == OP_FLUSH && st == ST_MENU) {
+    st = ST_FLUSH_CONF;
+    tftConfirm(F("FLUSH ALL DATA?"), F("Teams/Players/Hist"));
+    return;
+  }
+  if (op == OP_BCK && st == ST_GAME) {
+    st = ST_LEAVE_CONF;
+    tftConfirm(F("LEAVE MATCH?"), F("Progress won't save"));
     return;
   }
   if (op == OP_BAD) return;
 
   switch (st) {
-    case ST_MENU:     execMenu(op);     break;
-    case ST_TEAMS:    execTeams(op);    break;
-    case ST_DETAIL:   execDetail(op);   break;
-    case ST_REASSIGN: execReassign(op); break;
-    case ST_DEL_CONF: execDelConf(op);  break;
-    case ST_HITTYPE:  execHitType(op);  break;
-    case ST_LB_T:     execLBT(op);      break;
-    case ST_LB_P:     execLBP(op);      break;
-    case ST_HIST:     execHist(op);     break;
-    case ST_HIST_DET: execHistDet(op);  break;
-    case ST_SET_A:    execSetA(op);     break;
-    case ST_SET_B:    execSetB(op);     break;
-    case ST_GAME:     execGame(op);     break;
-    case ST_WIN:      execWin(op);      break;
-    case ST_RST_CONF: execRstConf(op);  break;
+    case ST_MENU:       execMenu(op);       break;
+    case ST_TEAMS:      execTeams(op);      break;
+    case ST_DETAIL:     execDetail(op);     break;
+    case ST_DEL_CONF:   execDelConf(op);    break;
+    case ST_HITTYPE:    execHitType(op);    break;
+    case ST_LB_T:       execLBT(op);        break;
+    case ST_LB_P:        execLBP(op);        break;
+    case ST_HIST:       execHist(op);       break;
+    case ST_HIST_DET:   execHistDet(op);    break;
+    case ST_SET_A:       execSetA(op);       break;
+    case ST_SET_B:        execSetB(op);        break;
+    case ST_WIN:          execWin(op);          break;
+    case ST_RST_CONF:     execRstConf(op);      break;
+    case ST_LEAVE_CONF:   execLeaveConf(op);    break;
+    case ST_FLUSH_CONF:   execFlushConf(op);    break;
     default: break;
   }
 }
@@ -120,8 +292,9 @@ void execMenu(uint8_t op) {
   if (op == OP_SEL) {
     switch (cur) {
       case 0:
-        if (teamCount() < 2) { Serial.println(F("[!] Register 2+ teams first")); tftMessage(F("Need 2+ teams")); pMenu(); return; }
-        st = ST_SET_A; cur = 0; pPick(false); break;
+        if (teamCount() < 2) { tftMessage(F("Need 2+ teams")); pMenu(); return; }
+        selA = -1; selB = -1;   // guard against stale picks (e.g. after a flush)
+        st = ST_SET_A; cur = 0; pPick(); break;
       case 1: st = ST_TEAMS; cur = 0; pTeams(); break;
       case 2: st = ST_LB_T;  cur = 0; pLBT();  break;
       case 3: st = ST_HIST;  cur = 0; pHist(); break;
@@ -135,60 +308,36 @@ void execTeams(uint8_t op) {
   if (op == OP_UP) { cur = (cur - 1 + tot) % tot; pTeams(); return; }
   if (op == OP_DN) { cur = (cur + 1) % tot; pTeams(); return; }
   if (op == OP_SEL) {
-    if (cur == tc) { st = ST_ADD_TN; ilen = 0; iMode = true; tftPrompt(F("Team name:"), ibuf); }
+    if (cur == tc) { st = ST_ADD_TN; beginTextEntry(); }
     else           { detT = nthTeam(cur); cur = 0; st = ST_DETAIL; pDetail(detT); }
   }
   if (op == OP_BCK) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
 void execDetail(uint8_t op) {
-  if (op == OP_UP) { cur = (cur + 7) % 8; pDetail(detT); return; }
-  if (op == OP_DN) { cur = (cur + 1) % 8; pDetail(detT); return; }
+  if (op == OP_UP) { cur = (cur + 5) % 6; pDetail(detT); return; }
+  if (op == OP_DN) { cur = (cur + 1) % 6; pDetail(detT); return; }
   if (op == OP_SEL) {
     switch (cur) {
-      case 0: editT=detT; st=ST_EDT_TN; ilen=0; iMode=true; tftPrompt(F("New team name:"), ibuf); break;
-      case 1: editT=detT; editP=T[detT].p1; st=ST_EDT_P1; ilen=0; iMode=true; tftPrompt(F("New P1 name:"), ibuf); break;
-      case 2: editT=detT; editP=T[detT].p2; st=ST_EDT_P2; ilen=0; iMode=true; tftPrompt(F("New P2 name:"), ibuf); break;
-      case 3: editP=T[detT].p1; reassignP1=true;  st=ST_REASSIGN; cur=0; pPick(true); break;
-      case 4: editP=T[detT].p2; reassignP1=false; st=ST_REASSIGN; cur=0; pPick(true); break;
-      case 5: editT=detT; st=ST_DEL_CONF; Serial.println(F("Delete team+players+history? E=Yes B=No")); tftConfirm(F("DELETE TEAM?"), F("+players+history")); break;
-      case 6:
-        if (T[detT].p1 < 0) { Serial.println(F("[!] No P1 assigned")); tftMessage(F("No P1 assigned")); pDetail(detT); break; }
+      case 0: editT=detT; st=ST_EDT_TN; beginTextEntry(); break;
+      case 1: editT=detT; editP=T[detT].p1; st=ST_EDT_P1; beginTextEntry(); break;
+      case 2: editT=detT; editP=T[detT].p2; st=ST_EDT_P2; beginTextEntry(); break;
+      case 3: editT=detT; st=ST_DEL_CONF; tftConfirm(F("DELETE TEAM?"), F("+players+history")); break;
+      case 4:
+        if (T[detT].p1 < 0) { tftMessage(F("No P1 assigned")); pDetail(detT); break; }
         htPlayer = T[detT].p1; htChainPlayer2 = -1; htCur = 0;
-        htFinalState = ST_DETAIL; htFinalCur = 6;
+        htFinalState = ST_DETAIL; htFinalCur = 4;
         st = ST_HITTYPE; pHitType();
         break;
-      case 7:
-        if (T[detT].p2 < 0) { Serial.println(F("[!] No P2 assigned")); tftMessage(F("No P2 assigned")); pDetail(detT); break; }
+      case 5:
+        if (T[detT].p2 < 0) { tftMessage(F("No P2 assigned")); pDetail(detT); break; }
         htPlayer = T[detT].p2; htChainPlayer2 = -1; htCur = 0;
-        htFinalState = ST_DETAIL; htFinalCur = 7;
+        htFinalState = ST_DETAIL; htFinalCur = 5;
         st = ST_HITTYPE; pHitType();
         break;
     }
   }
   if (op == OP_BCK) { st = ST_TEAMS; cur = 0; pTeams(); }
-}
-
-void execReassign(uint8_t op) {
-  int8_t tc = teamCount();
-  if (op == OP_UP) { cur = (cur - 1 + tc) % tc; pPick(true); return; }
-  if (op == OP_DN) { cur = (cur + 1) % tc; pPick(true); return; }
-  if (op == OP_SEL) {
-    if (op == OP_SEL) {
-      int8_t nt = nthTeam(cur);
-      if (nt == P[editP].teamIdx)          { Serial.println(F("[!] Same team")); tftMessage(F("Already on team")); pPick(true); return; }
-      if (T[nt].p1 >= 0 && T[nt].p2 >= 0) { Serial.println(F("[!] Target team full")); tftMessage(F("Target team full")); pPick(true); return; }
-      int8_t ot = P[editP].teamIdx;
-      if (ot >= 0) { if (T[ot].p1 == editP) T[ot].p1 = -1; else T[ot].p2 = -1; }
-      if (T[nt].p1 < 0) T[nt].p1 = editP; else T[nt].p2 = editP;
-      P[editP].teamIdx = nt;
-      saveAll();
-      Serial.println(F("[OK] Reassigned"));
-      tftMessage(F("Reassigned"));
-      st = ST_DETAIL; cur = reassignP1 ? 3 : 4; pDetail(detT);
-    }
-  }
-  if (op == OP_BCK) { st = ST_DETAIL; cur = reassignP1 ? 3 : 4; pDetail(detT); }
 }
 
 void execDelConf(uint8_t op) {
@@ -205,11 +354,10 @@ void execDelConf(uint8_t op) {
     if (T[ti].p2 >= 0) { P[T[ti].p2].active = false; T[ti].p2 = -1; }
     T[ti].active = false;
     saveAll();
-    Serial.println(F("[OK] Deleted"));
     tftMessage(F("Team deleted"));
     st = ST_TEAMS; cur = 0; pTeams();
   }
-  if (op == OP_BCK) { st = ST_DETAIL; cur = 5; pDetail(detT); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_DETAIL; cur = 3; pDetail(detT); }
 }
 
 void execHitType(uint8_t op) {
@@ -246,7 +394,7 @@ void execLBT(uint8_t op) {
 }
 
 void execLBP(uint8_t op) {
-  if (op == OP_UP) { st = ST_LB_T; pLBT(); }
+  if (op == OP_DN || op == OP_SEL) { st = ST_LB_T; pLBT(); }
   if (op == OP_BCK) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
@@ -267,47 +415,22 @@ void execHistDet(uint8_t op) {
 
 void execSetA(uint8_t op) {
   int8_t tc = teamCount();
-  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(false); return; }
-  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(false); return; }
-  if (op == OP_SEL) { selA = nthTeam(cur); cur = 0; st = ST_SET_B; pPick(false); }
+  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(); return; }
+  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(); return; }
+  if (op == OP_SEL) { selA = nthTeam(cur); cur = 0; st = ST_SET_B; pPick(); }
   if (op == OP_BCK) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
 void execSetB(uint8_t op) {
   int8_t tc = teamCount();
-  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(false); return; }
-  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(false); return; }
+  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(); return; }
+  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(); return; }
   if (op == OP_SEL) {
     int8_t pick = nthTeam(cur);
-    if (pick == selA) { Serial.println(F("[!] Cannot pick same team")); tftMessage(F("Cannot pick same team")); pPick(false); return; }
+    if (pick == selA) { tftMessage(F("Cannot pick same team")); pPick(); return; }
     selB = pick; startGame();
   }
-  if (op == OP_BCK) { selA = -1; st = ST_SET_A; cur = 0; pPick(false); }
-}
-
-void execGame(uint8_t op) {
-  switch (op) {
-    case OP_P1A_U: if (qP1aY == 0) qP1aY = -1; break;
-    case OP_P1A_D: if (qP1aY == 0) qP1aY =  1; break;
-    case OP_P1A_L: if (qP1aX == 0) qP1aX = -1; break;
-    case OP_P1A_R: if (qP1aX == 0) qP1aX =  1; break;
-
-    case OP_P1B_U: if (qP1bY == 0) qP1bY = -1; break;
-    case OP_P1B_D: if (qP1bY == 0) qP1bY =  1; break;
-    case OP_P1B_L: if (qP1bX == 0) qP1bX = -1; break;
-    case OP_P1B_R: if (qP1bX == 0) qP1bX =  1; break;
-
-    case OP_P2A_U: if (qP2aY == 0) qP2aY = -1; break;
-    case OP_P2A_D: if (qP2aY == 0) qP2aY =  1; break;
-    case OP_P2A_L: if (qP2aX == 0) qP2aX = -1; break;
-    case OP_P2A_R: if (qP2aX == 0) qP2aX =  1; break;
-
-    case OP_P2B_U: if (qP2bY == 0) qP2bY = -1; break;
-    case OP_P2B_D: if (qP2bY == 0) qP2bY =  1; break;
-    case OP_P2B_L: if (qP2bX == 0) qP2bX = -1; break;
-    case OP_P2B_R: if (qP2bX == 0) qP2bX =  1; break;
-    default: break;
-  }
+  if (op == OP_BCK) { selA = -1; st = ST_SET_A; cur = 0; pPick(); }
 }
 
 void execWin(uint8_t op) {
@@ -324,11 +447,32 @@ void execRstConf(uint8_t op) {
     mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
     gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
-    audio(F("RESET"));
     spawnBall();
     st = ST_GAME; pGame();
   }
-  if (op == OP_BCK) { st = ST_GAME; pGame(); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_GAME; pGame(); }
+}
+
+void execLeaveConf(uint8_t op) {
+  if (op == OP_SEL) {
+    gRun = false;
+    st = ST_MENU; cur = 0; pMenu();
+  }
+  if (op == OP_BCK || op == OP_DN) { st = ST_GAME; pGame(); }
+}
+
+void execFlushConf(uint8_t op) {
+  if (op == OP_SEL) {
+    for (int i = 0; i < MAX_TEAMS;   i++) { T[i].active = false; T[i].p1 = -1; T[i].p2 = -1; }
+    for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
+    for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }
+    histHead = 0; histCnt = 0; undoTop = -1;
+    selA = -1; selB = -1;   // stale picks must not survive a flush
+    saveAll();
+    tftMessage(F("Data Flushed"));
+    st = ST_MENU; cur = 0; pMenu();
+  }
+  if (op == OP_BCK || op == OP_DN) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
 // ── TEXT INPUT HANDLER ─────────────────────────────────────────
@@ -337,11 +481,11 @@ void onText() {
   switch (st) {
     case ST_ADD_TN:
       strncpy(tmpTN, ibuf, NAME_LEN);
-      st = ST_ADD_P1; ilen = 0; iMode = true; tftPrompt(F("Player 1 name:"), ibuf);
+      st = ST_ADD_P1; beginTextEntry();
       break;
     case ST_ADD_P1:
       strncpy(tmpP1, ibuf, NAME_LEN);
-      st = ST_ADD_P2; ilen = 0; iMode = true; tftPrompt(F("Player 2 name:"), ibuf);
+      st = ST_ADD_P2; beginTextEntry();
       break;
     case ST_ADD_P2: {
       int8_t ti = -1, pi1 = -1, pi2 = -1;
@@ -349,8 +493,7 @@ void onText() {
       for (int i = 0; i < MAX_PLAYERS && pi1 < 0; i++) if (!P[i].active) pi1 = i;
       for (int i = pi1+1; i < MAX_PLAYERS && pi2 < 0; i++) if (!P[i].active) pi2 = i;
       if (ti < 0 || pi1 < 0 || pi2 < 0) {
-        Serial.println(F("[!] Limit reached"));
-        tftMessage(F("Limit reached"));
+        tftMessage(F("Limit!"));
         st = ST_TEAMS; cur = 0; pTeams(); break;
       }
       strncpy(T[ti].name, tmpTN, NAME_LEN);
@@ -362,8 +505,7 @@ void onText() {
       P[pi2].teamIdx = ti; P[pi2].careerPts = 0; P[pi2].highScore = 0; P[pi2].played = 0; P[pi2].active = true;
       P[pi2].hitType[0] = P[pi2].hitType[1] = P[pi2].hitType[2] = HT_NORMAL;
       saveAll();
-      audio(F("CONFIRM")); Serial.println(F("[OK] Team registered - set hit types:"));
-      tftMessage(F("Team registered!"));
+      tftMessage(F("Registered!"));
       htPlayer = pi1; htChainPlayer2 = pi2; htCur = 0;
       htFinalState = ST_TEAMS; htFinalCur = 0;
       st = ST_HITTYPE; pHitType();
@@ -371,17 +513,17 @@ void onText() {
     }
     case ST_EDT_TN:
       strncpy(T[editT].name, ibuf, NAME_LEN);
-      saveAll(); Serial.println(F("[OK] Updated"));
+      saveAll();
       tftMessage(F("Updated"));
       st = ST_DETAIL; cur = 0; pDetail(editT); break;
     case ST_EDT_P1:
       strncpy(P[editP].name, ibuf, NAME_LEN);
-      saveAll(); Serial.println(F("[OK] Updated"));
+      saveAll();
       tftMessage(F("Updated"));
       st = ST_DETAIL; cur = 1; pDetail(editT); break;
     case ST_EDT_P2:
       strncpy(P[editP].name, ibuf, NAME_LEN);
-      saveAll(); Serial.println(F("[OK] Updated"));
+      saveAll();
       tftMessage(F("Updated"));
       st = ST_DETAIL; cur = 2; pDetail(editT); break;
     default: break;

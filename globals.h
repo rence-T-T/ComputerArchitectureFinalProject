@@ -18,7 +18,6 @@ extern int8_t cur;
 extern int8_t selA, selB;
 extern int8_t detT;
 extern int8_t editT, editP;
-extern bool   reassignP1;
 extern bool   swappedA;   // false: P1=left(top), P2=right(btm,serves)
 extern bool   swappedB;   // false: P1=left(btm), P2=right(top,serves)
 
@@ -39,6 +38,7 @@ extern bool fZ, fOV, fN;
 
 // ── MATCH POINT ATTRIBUTION [team: 0=A 1=B][srvSlot-1] ────────
 extern uint8_t mPts[2][2];
+extern uint16_t totalMatches;   // lifetime match counter, persisted to EEPROM
 
 // ── TEXT INPUT ─────────────────────────────────────────────────
 extern char    ibuf[NAME_LEN];

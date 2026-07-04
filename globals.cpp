@@ -17,7 +17,6 @@ int8_t cur = 0;
 int8_t selA = -1, selB = -1;
 int8_t detT = -1;
 int8_t editT = -1, editP = -1;
-bool   reassignP1 = true;
 bool   swappedA = false;
 bool   swappedB = false;
 
@@ -38,6 +37,7 @@ bool fZ = false, fOV = false, fN = false;
 
 // ── MATCH POINT ATTRIBUTION ────────────────────────────────────
 uint8_t mPts[2][2];
+uint16_t totalMatches = 0;
 
 // ── TEXT INPUT ─────────────────────────────────────────────────
 char    ibuf[NAME_LEN];

@@ -4,7 +4,7 @@
 void pMenu();
 void pTeams();
 void pDetail(int8_t ti);
-void pPick(bool reassign);
+void pPick();
 void pHitType();
 void pGame();
 void pLBT();

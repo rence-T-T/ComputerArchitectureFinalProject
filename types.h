@@ -8,12 +8,13 @@ enum State {
   ST_TEAMS, ST_DETAIL,
   ST_ADD_TN, ST_ADD_P1, ST_ADD_P2,
   ST_EDT_TN, ST_EDT_P1, ST_EDT_P2,
-  ST_REASSIGN, ST_DEL_CONF,
+  ST_DEL_CONF,
   ST_HITTYPE,
   ST_LB_T, ST_LB_P,
   ST_HIST, ST_HIST_DET,
   ST_SET_A, ST_SET_B,
-  ST_GAME, ST_WIN, ST_RST_CONF
+  ST_GAME, ST_WIN, ST_RST_CONF,
+  ST_LEAVE_CONF, ST_FLUSH_CONF
 };
 
 enum RallyPhase { RP_SERVE, RP_FIRST_BOUNCE, RP_FREE };
@@ -40,6 +41,7 @@ struct MatchRec {
   char     tA[NAME_LEN], tB[NAME_LEN];
   uint8_t  sA, sB;
   uint16_t rallyCnt;
+  uint16_t matchNum;
   bool     aWon, valid;
 };
 

@@ -3,6 +3,7 @@
 #include "hardware.h"
 #include "ui.h"
 #include "storage.h"
+#include "input.h"   // for pollGameControllers()
 
 // ── POSITIONING ────────────────────────────────────────────────
 void resetPosA() {
@@ -20,9 +21,6 @@ void resetPosB() {
 }
 
 // ── BALL ───────────────────────────────────────────────────────
-// Serve is always a Normal-arc shot (real pickleball serves are constrained
-// underhand shots too) - regardless of the server's per-section hit-type
-// assignments, which only apply once the ball is actually in a rally.
 void spawnBall() {
   resetPosA();
   resetPosB();
@@ -49,7 +47,6 @@ bool paddleCoversY(int8_t centerY, int8_t y) {
 }
 
 // ── HIT TYPES / PHYSICS HELPERS ─────────────────────────────────
-// top = center-1, mid = center, bot = center+1  (PAD_HALF == 1)
 int8_t sectionOf(int8_t centerY, int8_t y) {
   if (y == centerY - PAD_HALF) return 0;  // top
   if (y == centerY + PAD_HALF) return 2;  // bot
@@ -80,8 +77,6 @@ void applyHitType(uint8_t ht) {
   bXAccum = 0;
 }
 
-// Fixed probabilities, independent of hit type. Y grows downward, so
-// "up" = -1, "down" = +1.
 void rollDeflection(int8_t section) {
   uint8_t r = (uint8_t)random(0, 100);
   if (section == 0) {
@@ -108,7 +103,7 @@ void processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx) {
   ballLastHitTeam = team;
   if      (rPhase == RP_SERVE)        rPhase = RP_FIRST_BOUNCE;
   else if (rPhase == RP_FIRST_BOUNCE) rPhase = RP_FREE;
-  audio(F("HIT"));
+  audio(SND_HIT);
 }
 
 // ── BALL COLOR STATE ─────────────────────────────────────────────
@@ -132,7 +127,7 @@ void startGame() {
   gRun = true; lastTick = millis();
   st = ST_GAME;
   setFlags(0, false);
-  audio(F("MATCH_START"));
+  audio(SND_START_RALLY);
   spawnBall();
   pGame();
 }
@@ -156,10 +151,9 @@ void applyMoves() {
 }
 
 void tickBall() {
+  pollGameControllers();   // fresh continuous read of all 4 paddle controllers
   applyMoves();
 
-  // X step - supports fractional speeds (Lob ~0.75/tick) and multi-cell
-  // steps (Smash 2-3/tick) via an accumulator.
   int8_t nx = bX;
   bXAccum += (int8_t)bVXnum;
   while (bXAccum >= (int8_t)bVXden) {
@@ -168,45 +162,33 @@ void tickBall() {
   }
 
   int8_t ny = bY;
-    if (bVY != 0) {
-      if (bYTickCtr == 0) {
-        ny = bY + bVY;   // xy tick
-      }
-      bYTickCtr = (bYTickCtr + 1) % 3;   // 0=xy, 1=x-only, 2=x-only, repeat
-    }
-  // Bias diagonal trajectories toward X: after the diagonal step, take one
-  // extra X-only step, so deflected shots flatten to a 2:1 X:Y ratio instead
-  // of a pure 45° diagonal. Applies uniformly to Normal/Lob/Smash/Serve.
   if (bVY != 0) {
-    nx += bVXdir;
+    if (bYTickCtr == 0) {
+      ny = bY + bVY;
+      nx += bVXdir;   // extra X step only on the tick Y actually moves
+    }
+    bYTickCtr = (bYTickCtr + 1) % 5;
   }
 
   bVZ -= GRAVITY;
   int16_t newZ = bZ + bVZ;
 
-  // Net collision: only relevant the tick the ball actually crosses NET_X
   if ((bVXdir ==  1 && nx >= NET_X && bX < NET_X) ||
       (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
     if (newZ < NET_THRESHOLD) {
-      Serial.println(F("[FAULT] Hit net"));
-      audio(F("FAULT_NET"));
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("NET FAULT"));
       return;
     }
   }
 
-// Y outermost boundary reached while still airborne & unreturned = fault
   if (ny < 0 || ny >= CH) {
-    Serial.println(F("[FAULT] Unreachable - Y boundary"));
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);  // never bounced - hitter's fault
-    else              resolvePt(ballLastHitTeam);               // already bounced legally - receiver's fault
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
+    else              resolvePt(ballLastHitTeam, F("OUT OF BOUNDS"));
     return;
   }
 
-  // Team A paddle zone - each paddle has its own X now, so check whichever
-  // one the ball reaches first (larger X = closer to net = hit first).
   if (bVXdir == -1) {
-    int8_t idxOrder[2] = { 0, 1 };            // 0=p1a, 1=p1b
+    int8_t idxOrder[2] = { 0, 1 };
     if (p1bX > p1aX) { idxOrder[0] = 1; idxOrder[1] = 0; }
 
     for (int8_t k = 0; k < 2; k++) {
@@ -216,12 +198,10 @@ void tickBall() {
 
       if (nx <= px && paddleCoversY(py, ny)) {
         if (inKitchenA(px) && bZ > 0 && !lastBounceInKitchen) {
-          Serial.println(F("[FAULT] Kitchen volley - Team A"));
-          resolvePt(1); return;
+          resolvePt(1, F("KITCHEN FAULT: A")); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          Serial.println(F("[FAULT] Two-bounce violated - Team A"));
-          resolvePt(1); return;
+          resolvePt(1, F("MUST BOUNCE: A")); return;
         }
         int8_t hitterIdx = isA ? T[selA].p1 : T[selA].p2;
         processHit(0, py, ny, hitterIdx);
@@ -231,9 +211,8 @@ void tickBall() {
     }
   }
 
-  // Team B paddle zone (mirrors A)
   if (bVXdir == 1) {
-    int8_t idxOrder[2] = { 0, 1 };            // 0=p2a, 1=p2b
+    int8_t idxOrder[2] = { 0, 1 };
     if (p2bX < p2aX) { idxOrder[0] = 1; idxOrder[1] = 0; }
 
     for (int8_t k = 0; k < 2; k++) {
@@ -243,12 +222,10 @@ void tickBall() {
 
       if (nx >= px && paddleCoversY(py, ny)) {
         if (inKitchenB(px) && bZ > 0 && !lastBounceInKitchen) {
-          Serial.println(F("[FAULT] Kitchen volley - Team B"));
-          resolvePt(0); return;
+          resolvePt(0, F("KITCHEN FAULT: B")); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          Serial.println(F("[FAULT] Two-bounce violated - Team B"));
-          resolvePt(0); return;
+          resolvePt(0, F("MUST BOUNCE: B")); return;
         }
         int8_t hitterIdx = isA ? T[selB].p1 : T[selB].p2;
         processHit(1, py, ny, hitterIdx);
@@ -258,33 +235,25 @@ void tickBall() {
     }
   }
 
-// X outermost boundary reached while still airborne & unreturned = fault
   if (nx < 0 || nx >= CW) {
-    Serial.println(F("[FAULT] Unreachable - X boundary"));
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);  // never bounced - hitter's fault
-    else              resolvePt(ballLastHitTeam);               // already bounced legally - receiver's fault
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
+    else              resolvePt(ballLastHitTeam, F("OUT OF BOUNDS"));
     return;
   }
 
-  // Bounce detection (Z = 0)
   if (newZ <= 0 && bVZ < 0) {
     bounces++;
 
-    // Second bounce = receiving side failed to return a ball that already
-    // landed legally once. Where THIS bounce lands is irrelevant - the
-    // fault already happened the instant nobody touched it after bounce #1.
     if (bounces >= 2) {
-      Serial.println(F("[FAULT] Second bounce"));
-      resolvePt(ballLastHitTeam);
+      resolvePt(ballLastHitTeam, F("DOUBLE BOUNCE"));
       return;
     }
 
     bool inX = (nx >= BASELINE_A && nx <= BASELINE_B);
     bool inY = (ny >= Y_IN_MIN  && ny <= Y_IN_MAX);
-    lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);   // only ever relevant on bounce #1
+    lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);
     if (!inX || !inY) {
-      Serial.println(F("[FAULT] Landed out of bounds"));
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
       return;
     }
 
@@ -310,9 +279,12 @@ void pushSnap() {
   }
 }
 
-void resolvePt(uint8_t rallyWinner) {
+void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason) {
   rallyCount++;
   pushSnap();
+  if (reason) tftCallout(reason, rallyWinner);
+  audio(SND_END_RALLY);   // single sound for every way a rally can end
+
   if (rallyWinner == rSrvT) {
     if (rSrvT == 0) rSA = (uint8_t)ALU_add(rSA, 1);
     else            rSB = (uint8_t)ALU_add(rSB, 1);
@@ -324,28 +296,22 @@ void resolvePt(uint8_t rallyWinner) {
 
     bool win = ALU_win(rSA, rSB);
     setFlags(rSrvT == 0 ? rSA : rSB, win);
-    audio(F("POINT")); pScore();
+    pScore();
     if (win) { gRun = false; endMatch(rSrvT); return; }
   } else {
     // Receiving team wins the rally
     if (!srvUsed) {
-      // First server of this stint lost -> second server steps up, same team.
       srvUsed = true;
       rSrv    = 2;
       srvSlot = (srvSlot == 1) ? 2 : 1;
       setFlags(0, false);
-      audio(F("SECOND_SERVER"));
     } else {
-      // Second server (or game-start single) lost -> side-out.
-      // srvSlot is re-derived from position: whichever roster player the new
-      // serving team currently has in the right-side court serves first.
       rSrvT = (rSrvT == 0) ? 1 : 0;
       rSrv  = 1;
       if (rSrvT == 0) srvSlot = swappedA ? 1 : 2;
       else            srvSlot = swappedB ? 1 : 2;
       srvUsed = false;   // new team gets both servers
       setFlags(0, false);
-      audio(F("SIDE_OUT"));
     }
     pScore();
   }
@@ -374,12 +340,14 @@ void endMatch(uint8_t wt) {
   strncpy(H[histHead].tB, T[selB].name, NAME_LEN);
   H[histHead].sA = rSA; H[histHead].sB = rSB; H[histHead].aWon = (wt == 0);
   H[histHead].rallyCnt = rallyCount;
+  totalMatches++;
+  H[histHead].matchNum = totalMatches;
   histHead = (histHead + 1) % MAX_HIST;
   if (histCnt < MAX_HIST) histCnt++;
 
   saveAll();
   fOV = true; pFlags();
-  audio(F("WIN"));
+  audio(SND_WINNER);
   st = ST_WIN;
   pWin(wt);
 }
