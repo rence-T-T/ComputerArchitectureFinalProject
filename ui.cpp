@@ -36,12 +36,10 @@ static const char* const MENU_ITEMS[] PROGMEM = { MI0, MI1, MI2, MI3 };
 static const char DI0[] PROGMEM = "Edit Team Name";
 static const char DI1[] PROGMEM = "Edit P1 Name";
 static const char DI2[] PROGMEM = "Edit P2 Name";
-static const char DI3[] PROGMEM = "Reassign P1";
-static const char DI4[] PROGMEM = "Reassign P2";
-static const char DI5[] PROGMEM = "Delete Team";
-static const char DI6[] PROGMEM = "Edit P1 Hit Types";
-static const char DI7[] PROGMEM = "Edit P2 Hit Types";
-static const char* const DETAIL_ITEMS[] PROGMEM = { DI0, DI1, DI2, DI3, DI4, DI5, DI6, DI7 };
+static const char DI3[] PROGMEM = "Delete Team";
+static const char DI4[] PROGMEM = "Edit P1 Hit Types";
+static const char DI5[] PROGMEM = "Edit P2 Hit Types";
+static const char* const DETAIL_ITEMS[] PROGMEM = { DI0, DI1, DI2, DI3, DI4, DI5 };
 
 static const char HTN0[] PROGMEM = "NORMAL";
 static const char HTN1[] PROGMEM = "SMASH";
@@ -83,15 +81,12 @@ void pTeams() {
 void pDetail(int8_t ti) {
   int8_t p1i = T[ti].p1, p2i = T[ti].p2;
   snprintf_P(titlebuf, sizeof(titlebuf), PSTR("%s  W:%d L:%d"), T[ti].name, T[ti].wins, T[ti].losses);
-  loadFlashItems(DETAIL_ITEMS, 8);
-  tftDrawMenu(titlebuf, rowitems, 8, cur, FPSTR(S_SCROLL_NEXT_BACK), FPSTR(S_SELECT_OK));
+  loadFlashItems(DETAIL_ITEMS, 6);
+  tftDrawMenu(titlebuf, rowitems, 6, cur, FPSTR(S_SCROLL_NEXT_BACK), FPSTR(S_SELECT_OK));
 }
 
-void pPick(bool reassign) {
-  const char* title;
-  if (reassign)         title = FT(F("REASSIGN TO"));
-  else if (selA < 0)    title = FT(F("SELECT TEAM A"));
-  else                  title = FT(F("SELECT TEAM B"));
+void pPick() {
+  const char* title = (st == ST_SET_A) ? FT(F("SELECT TEAM A")) : FT(F("SELECT TEAM B"));
   int8_t tc = teamCount();
   for (int8_t n = 0; n < tc; n++) rowitems[n] = T[nthTeam(n)].name;
   tftDrawMenu(title, rowitems, tc, cur, FPSTR(S_SCROLL_NEXT_BACK), FPSTR(S_SELECT_OK));

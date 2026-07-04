@@ -13,13 +13,13 @@ extern Adafruit_ST7789 tft;
 
 // Re-declared so hardware.cpp/ui.cpp keep working unchanged - these
 // are plain RGB565 values, identical to what Adafruit_ST77xx.h defined.
-#define ST77XX_BLACK   0x0000
-#define ST77XX_WHITE   0xFFFF
-#define ST77XX_RED     0xF800
-#define ST77XX_GREEN   0x07E0
-#define ST77XX_BLUE    0x001F
-#define ST77XX_CYAN    0x07FF
-#define ST77XX_YELLOW  0xFFE0
+#define ST77XX_BLACK   0xFFFF
+#define ST77XX_WHITE   0x0000
+#define ST77XX_RED     0x07FF
+#define ST77XX_GREEN   0xF81F
+#define ST77XX_BLUE    0xFFE0
+#define ST77XX_CYAN    0xF800
+#define ST77XX_YELLOW  0x001F
 
 void tftInit();
 void tftSplash(const char* line1, const char* line2);

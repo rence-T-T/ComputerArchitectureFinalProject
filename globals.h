@@ -18,7 +18,6 @@ extern int8_t cur;
 extern int8_t selA, selB;
 extern int8_t detT;
 extern int8_t editT, editP;
-extern bool   reassignP1;
 extern bool   swappedA;   // false: P1=left(top), P2=right(btm,serves)
 extern bool   swappedB;   // false: P1=left(btm), P2=right(top,serves)
 

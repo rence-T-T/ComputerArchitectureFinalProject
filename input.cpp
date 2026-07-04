@@ -267,7 +267,6 @@ void decode(uint8_t op) {
     case ST_MENU:       execMenu(op);       break;
     case ST_TEAMS:      execTeams(op);      break;
     case ST_DETAIL:     execDetail(op);     break;
-    case ST_REASSIGN:   execReassign(op);   break;
     case ST_DEL_CONF:   execDelConf(op);    break;
     case ST_HITTYPE:    execHitType(op);    break;
     case ST_LB_T:       execLBT(op);        break;
@@ -292,7 +291,8 @@ void execMenu(uint8_t op) {
     switch (cur) {
       case 0:
         if (teamCount() < 2) { tftMessage(F("Need 2+ teams")); pMenu(); return; }
-        st = ST_SET_A; cur = 0; pPick(false); break;
+        selA = -1; selB = -1;   // guard against stale picks (e.g. after a flush)
+        st = ST_SET_A; cur = 0; pPick(); break;
       case 1: st = ST_TEAMS; cur = 0; pTeams(); break;
       case 2: st = ST_LB_T;  cur = 0; pLBT();  break;
       case 3: st = ST_HIST;  cur = 0; pHist(); break;
@@ -313,50 +313,29 @@ void execTeams(uint8_t op) {
 }
 
 void execDetail(uint8_t op) {
-  if (op == OP_UP) { cur = (cur + 7) % 8; pDetail(detT); return; }
-  if (op == OP_DN) { cur = (cur + 1) % 8; pDetail(detT); return; }
+  if (op == OP_UP) { cur = (cur + 5) % 6; pDetail(detT); return; }
+  if (op == OP_DN) { cur = (cur + 1) % 6; pDetail(detT); return; }
   if (op == OP_SEL) {
     switch (cur) {
       case 0: editT=detT; st=ST_EDT_TN; beginTextEntry(); break;
       case 1: editT=detT; editP=T[detT].p1; st=ST_EDT_P1; beginTextEntry(); break;
       case 2: editT=detT; editP=T[detT].p2; st=ST_EDT_P2; beginTextEntry(); break;
-      case 3: editP=T[detT].p1; reassignP1=true;  st=ST_REASSIGN; cur=0; pPick(true); break;
-      case 4: editP=T[detT].p2; reassignP1=false; st=ST_REASSIGN; cur=0; pPick(true); break;
-      case 5: editT=detT; st=ST_DEL_CONF; tftConfirm(F("DELETE TEAM?"), F("+players+history")); break;
-      case 6:
+      case 3: editT=detT; st=ST_DEL_CONF; tftConfirm(F("DELETE TEAM?"), F("+players+history")); break;
+      case 4:
         if (T[detT].p1 < 0) { tftMessage(F("No P1 assigned")); pDetail(detT); break; }
         htPlayer = T[detT].p1; htChainPlayer2 = -1; htCur = 0;
-        htFinalState = ST_DETAIL; htFinalCur = 6;
+        htFinalState = ST_DETAIL; htFinalCur = 4;
         st = ST_HITTYPE; pHitType();
         break;
-      case 7:
+      case 5:
         if (T[detT].p2 < 0) { tftMessage(F("No P2 assigned")); pDetail(detT); break; }
         htPlayer = T[detT].p2; htChainPlayer2 = -1; htCur = 0;
-        htFinalState = ST_DETAIL; htFinalCur = 7;
+        htFinalState = ST_DETAIL; htFinalCur = 5;
         st = ST_HITTYPE; pHitType();
         break;
     }
   }
   if (op == OP_BCK) { st = ST_TEAMS; cur = 0; pTeams(); }
-}
-
-void execReassign(uint8_t op) {
-  int8_t tc = teamCount();
-  if (op == OP_UP) { cur = (cur - 1 + tc) % tc; pPick(true); return; }
-  if (op == OP_DN) { cur = (cur + 1) % tc; pPick(true); return; }
-  if (op == OP_SEL) {
-    int8_t nt = nthTeam(cur);
-    if (nt == P[editP].teamIdx)          { tftMessage(F("Already on team")); pPick(true); return; }
-    if (T[nt].p1 >= 0 && T[nt].p2 >= 0) { tftMessage(F("Target team full")); pPick(true); return; }
-    int8_t ot = P[editP].teamIdx;
-    if (ot >= 0) { if (T[ot].p1 == editP) T[ot].p1 = -1; else T[ot].p2 = -1; }
-    if (T[nt].p1 < 0) T[nt].p1 = editP; else T[nt].p2 = editP;
-    P[editP].teamIdx = nt;
-    saveAll();
-    tftMessage(F("Reassigned"));
-    st = ST_DETAIL; cur = reassignP1 ? 3 : 4; pDetail(detT);
-  }
-  if (op == OP_BCK) { st = ST_DETAIL; cur = reassignP1 ? 3 : 4; pDetail(detT); }
 }
 
 void execDelConf(uint8_t op) {
@@ -434,22 +413,22 @@ void execHistDet(uint8_t op) {
 
 void execSetA(uint8_t op) {
   int8_t tc = teamCount();
-  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(false); return; }
-  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(false); return; }
-  if (op == OP_SEL) { selA = nthTeam(cur); cur = 0; st = ST_SET_B; pPick(false); }
+  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(); return; }
+  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(); return; }
+  if (op == OP_SEL) { selA = nthTeam(cur); cur = 0; st = ST_SET_B; pPick(); }
   if (op == OP_BCK) { st = ST_MENU; cur = 0; pMenu(); }
 }
 
 void execSetB(uint8_t op) {
   int8_t tc = teamCount();
-  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(false); return; }
-  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(false); return; }
+  if (op == OP_UP)  { cur = (cur - 1 + tc) % tc; pPick(); return; }
+  if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(); return; }
   if (op == OP_SEL) {
     int8_t pick = nthTeam(cur);
-    if (pick == selA) { tftMessage(F("Cannot pick same team")); pPick(false); return; }
+    if (pick == selA) { tftMessage(F("Cannot pick same team")); pPick(); return; }
     selB = pick; startGame();
   }
-  if (op == OP_BCK) { selA = -1; st = ST_SET_A; cur = 0; pPick(false); }
+  if (op == OP_BCK) { selA = -1; st = ST_SET_A; cur = 0; pPick(); }
 }
 
 void execWin(uint8_t op) {
@@ -487,6 +466,7 @@ void execFlushConf(uint8_t op) {
     for (int i = 0; i < MAX_PLAYERS; i++) { P[i].active = false; }
     for (int i = 0; i < MAX_HIST;    i++) { H[i].valid  = false; }
     histHead = 0; histCnt = 0; undoTop = -1;
+    selA = -1; selB = -1;   // stale picks must not survive a flush
     saveAll();
     tftMessage(F("All data flushed"));
     st = ST_MENU; cur = 0; pMenu();

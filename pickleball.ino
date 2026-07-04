@@ -9,25 +9,25 @@
 //   Pin 12 : Reset
 //   Paddle movement: analog joysticks on A2-A5 (unchanged)
 //
-// 1.44" ST7735 TFT WIRING:
+// TFT WIRING (Adafruit_ST7789, 320x240, rotation 1):
 //   VCC   -> 5V      GND -> GND
-//   CS    -> D10     RESET -> D8     A0(DC) -> D9
+//   CS    -> D10     RESET -> D8     DC -> D9
 //   SDA   -> D11 (hardware MOSI)
 //   SCK   -> D13 (hardware SCK)
 //   LED   -> 5V
 //
 // HARDWARE SWAP NOTES:
-//   pScore()      -> 74HC595 shiftOut (7-seg) - only Serial output kept
+//   pScore()      -> 74HC595 shiftOut (7-seg) - only Serial output kept, DBG-gated
 //   pFlags()      -> MCP23017 digitalWrite
 //   audio()       -> DFPlayer Mini via SoftwareSerial (D4/D5)
-//   tftDrawGame() -> already real ST7735 draw calls (see hardware.cpp)
+//   tftDrawGame() -> already real ST7789 draw calls (see hardware.cpp)
 //   saveAll/loadAll -> 24LC256 I2C EEPROM
 // ================================================================
 
 #include <EEPROM.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_ST7735.h>
+#include <Adafruit_ST7789.h>
 #include "config.h"
 #include "types.h"
 #include "globals.h"
@@ -39,7 +39,7 @@
 #include "input.h"
 
 void setup() {
-  Serial.begin(115200);   // kept only to feed pScore() / future 7-seg shift registers
+  Serial.begin(115200);   // kept for pScore() diagnostics
   randomSeed(analogRead(A0));   // unconnected pin noise -> seed for hit-type rolls
   buttonsInit();
   tftInit();

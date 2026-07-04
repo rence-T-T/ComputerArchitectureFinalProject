@@ -23,7 +23,6 @@ void onText();
 void execMenu(uint8_t op);
 void execTeams(uint8_t op);
 void execDetail(uint8_t op);
-void execReassign(uint8_t op);
 void execDelConf(uint8_t op);
 void execHitType(uint8_t op);
 void execLBT(uint8_t op);
