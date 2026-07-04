@@ -162,14 +162,12 @@ void tickBall() {
   }
 
   int8_t ny = bY;
-    if (bVY != 0) {
-      if (bYTickCtr == 0) {
-        ny = bY + bVY;
-      }
-      bYTickCtr = (bYTickCtr + 1) % 3;
-    }
   if (bVY != 0) {
-    nx += bVXdir;
+    if (bYTickCtr == 0) {
+      ny = bY + bVY;
+      nx += bVXdir;   // extra X step only on the tick Y actually moves
+    }
+    bYTickCtr = (bYTickCtr + 1) % 5;
   }
 
   bVZ -= GRAVITY;

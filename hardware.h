@@ -38,12 +38,12 @@ void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam);
 
 // ── AUDIO ──────────────────────────────────────────────────────
 enum : uint8_t {
-  SND_BOOT = 1,
-  SND_START_RALLY,
-  SND_END_RALLY,
-  SND_WINNER,
-  SND_HIT,
-  SND_BUTTON
+  SND_BOOT        = 1,
+  SND_START_RALLY = 3,
+  SND_END_RALLY   = 4,
+  SND_WINNER      = 5,
+  SND_HIT         = 2,
+  SND_BUTTON      = 6
 };
 void audio(uint8_t track);
 
