@@ -33,6 +33,8 @@ void tftLoading(const __FlashStringHelper* msg);
 void tftPrompt(const __FlashStringHelper* label, const char* current);
 void tftMessage(const __FlashStringHelper* msg);
 void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2);
+// Brief blocking flash showing why a point ended and who it went to.
+void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam);
 
 // ── AUDIO ──────────────────────────────────────────────────────
 // Track numbers passed straight to DFPlayer - no more string

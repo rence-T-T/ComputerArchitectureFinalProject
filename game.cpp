@@ -179,14 +179,14 @@ void tickBall() {
       (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
     if (newZ < NET_THRESHOLD) {
       audio(SND_FAULT_NET);
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("NET FAULT"));
       return;
     }
   }
 
   if (ny < 0 || ny >= CH) {
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);
-    else              resolvePt(ballLastHitTeam);
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
+    else              resolvePt(ballLastHitTeam, F("OUT OF BOUNDS"));
     return;
   }
 
@@ -201,10 +201,10 @@ void tickBall() {
 
       if (nx <= px && paddleCoversY(py, ny)) {
         if (inKitchenA(px) && bZ > 0 && !lastBounceInKitchen) {
-          resolvePt(1); return;
+          resolvePt(1, F("KITCHEN FAULT: A")); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          resolvePt(1); return;
+          resolvePt(1, F("MUST BOUNCE: A")); return;
         }
         int8_t hitterIdx = isA ? T[selA].p1 : T[selA].p2;
         processHit(0, py, ny, hitterIdx);
@@ -225,10 +225,10 @@ void tickBall() {
 
       if (nx >= px && paddleCoversY(py, ny)) {
         if (inKitchenB(px) && bZ > 0 && !lastBounceInKitchen) {
-          resolvePt(0); return;
+          resolvePt(0, F("KITCHEN FAULT: B")); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          resolvePt(0); return;
+          resolvePt(0, F("MUST BOUNCE: B")); return;
         }
         int8_t hitterIdx = isA ? T[selB].p1 : T[selB].p2;
         processHit(1, py, ny, hitterIdx);
@@ -239,8 +239,8 @@ void tickBall() {
   }
 
   if (nx < 0 || nx >= CW) {
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0);
-    else              resolvePt(ballLastHitTeam);
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
+    else              resolvePt(ballLastHitTeam, F("OUT OF BOUNDS"));
     return;
   }
 
@@ -248,7 +248,7 @@ void tickBall() {
     bounces++;
 
     if (bounces >= 2) {
-      resolvePt(ballLastHitTeam);
+      resolvePt(ballLastHitTeam, F("DOUBLE BOUNCE"));
       return;
     }
 
@@ -256,7 +256,7 @@ void tickBall() {
     bool inY = (ny >= Y_IN_MIN  && ny <= Y_IN_MAX);
     lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);
     if (!inX || !inY) {
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0);
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
       return;
     }
 
@@ -282,9 +282,10 @@ void pushSnap() {
   }
 }
 
-void resolvePt(uint8_t rallyWinner) {
+void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason) {
   rallyCount++;
   pushSnap();
+  if (reason) tftCallout(reason, rallyWinner);
   if (rallyWinner == rSrvT) {
     if (rSrvT == 0) rSA = (uint8_t)ALU_add(rSA, 1);
     else            rSB = (uint8_t)ALU_add(rSB, 1);

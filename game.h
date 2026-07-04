@@ -32,5 +32,5 @@ void startGame();
 void applyMoves();
 void tickBall();
 void pushSnap();
-void resolvePt(uint8_t rallyWinner);
+void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason = nullptr);
 void endMatch(uint8_t wt);

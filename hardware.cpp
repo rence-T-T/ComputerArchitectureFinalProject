@@ -56,6 +56,64 @@ static void printFooterLR(int16_t y, const __FlashStringHelper* left, const __Fl
   }
 }
 
+// ── SHARED POPUP CORE ─────────────────────────────────────────
+// Every blocking screen (info message, yes/no confirm, point callout,
+// loading flash) is really the same two-line layout with an optional
+// footer, so they all now funnel through this one draw routine
+// instead of each carrying its own copy of the fillScreen/setCursor/
+// print boilerplate. line2 is a plain RAM string so callers that need
+// to splice in runtime data (like tftCallout's winner name) can just
+// snprintf into a stack buffer and pass it straight in.
+static char popBuf[24];
+static const char* popFS(const __FlashStringHelper* f) {
+  strncpy_P(popBuf, (PGM_P)f, sizeof(popBuf) - 1);
+  popBuf[sizeof(popBuf) - 1] = '\0';
+  return popBuf;
+}
+
+static void tftPopupDraw(const __FlashStringHelper* title, const char* line2,
+                          uint16_t titleColor,
+                          const __FlashStringHelper* footerL, const __FlashStringHelper* footerR) {
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextSize(2);
+  tft.setTextColor(titleColor, ST77XX_BLACK);
+  tft.setCursor(8, 80);
+  tft.print(title);
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(8, 110);
+  tft.print(line2);
+  printFooterLR(170, footerL, footerR);
+}
+
+// ── BLOCKING LOADING FLASH ────────────────────────────────────
+void tftLoading(const __FlashStringHelper* msg) {
+  tftPopupDraw(msg, "", ST77XX_WHITE, nullptr, nullptr);
+}
+
+// ── 3-SECOND INFO FLASH ─────────────────────────────────────────
+void tftMessage(const __FlashStringHelper* msg) {
+  tftPopupDraw(msg, "", ST77XX_YELLOW, nullptr, nullptr);
+  delay(3000);
+}
+
+// ── YES/NO CONFIRM SCREEN ───────────────────────────────────────
+void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
+  // Scroll (left button) = No, Select (right button) = Yes - matches
+  // physical layout so no memorizing which press means what.
+  tftPopupDraw(title, popFS(line2), ST77XX_CYAN, F("Scroll=No"), F("Select=Yes"));
+}
+
+// ── POINT CALLOUT ────────────────────────────────────────────────
+// Brief blocking flash fired the instant a point is decided, so it's
+// always clear WHY the rally ended and which team it was awarded to.
+void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam) {
+  const char* winnerName = (winningTeam == 0) ? T[selA].name : T[selB].name;
+  char buf[24];
+  snprintf_P(buf, sizeof(buf), PSTR("Point: %s"), winnerName);
+  tftPopupDraw(reason, buf, ST77XX_YELLOW, nullptr, nullptr);
+  delay(1200);
+}
+
 void tftDrawGame() {
   tft.startWrite();
   tft.fillScreen(ST77XX_BLACK);
@@ -63,8 +121,8 @@ void tftDrawGame() {
   tft.setTextSize(1);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(4, 4);
-  char buf[22];
-  snprintf_P(buf, sizeof(buf), PSTR("A:%02d S%d B:%02d"), rSA, rSrv, rSB);
+  char buf[28];
+  snprintf_P(buf, sizeof(buf), PSTR("A:%02d S%d B:%02d R:%u"), rSA, rSrv, rSB, rallyCount);
   tft.print(buf);
   tft.drawFastHLine(0, 26, TFT_W, tft.color565(60, 60, 60));
 
@@ -90,18 +148,39 @@ void tftDrawGame() {
   uint16_t colB2 = ST77XX_YELLOW;
   int16_t padH = (PAD_HALF * 2 + 1) * SY;
 
-  auto drawPaddle = [&](int8_t cx, int8_t centerY, uint16_t color) {
+  // Paddle "a" is always driven by a team's P1, paddle "b" by P2,
+  // regardless of the swap flags (those only affect Y/serve side).
+  int8_t a1i = (selA >= 0) ? T[selA].p1 : -1;
+  int8_t a2i = (selA >= 0) ? T[selA].p2 : -1;
+  int8_t b1i = (selB >= 0) ? T[selB].p1 : -1;
+  int8_t b2i = (selB >= 0) ? T[selB].p2 : -1;
+  const char* nameA1 = (a1i >= 0 && P[a1i].active) ? P[a1i].name : "A1";
+  const char* nameA2 = (a2i >= 0 && P[a2i].active) ? P[a2i].name : "A2";
+  const char* nameB1 = (b1i >= 0 && P[b1i].active) ? P[b1i].name : "B1";
+  const char* nameB2 = (b2i >= 0 && P[b2i].active) ? P[b2i].name : "B2";
+
+  auto drawPaddle = [&](int8_t cx, int8_t centerY, uint16_t color, const char* label) {
     int16_t px = CX0 + cx      * SX;
     int16_t py = CY0 + (centerY - PAD_HALF) * SY;
     tft.fillRect(px, py, SX, padH, color);
     tft.drawFastHLine(px, py + SY,     SX, ST77XX_WHITE);
     tft.drawFastHLine(px, py + SY * 2, SX, ST77XX_WHITE);
+
+    // Name tag color-matched to the paddle, so name/color/position
+    // read as one unit at a glance. Flips below the paddle if there's
+    // no room above (near the top edge of the court).
+    tft.setTextSize(1);
+    tft.setTextColor(color, ST77XX_BLACK);
+    int16_t ly = py - 9;
+    if (ly < 26) ly = py + padH + 1;
+    tft.setCursor(px - 2, ly);
+    tft.print(label);
   };
 
-  drawPaddle(p1aX, p1aY, colA1);
-  drawPaddle(p1bX, p1bY, colA2);
-  drawPaddle(p2aX, p2aY, colB1);
-  drawPaddle(p2bX, p2bY, colB2);
+  drawPaddle(p1aX, p1aY, colA1, nameA1);
+  drawPaddle(p1bX, p1bY, colA2, nameA2);
+  drawPaddle(p2aX, p2aY, colB1, nameB1);
+  drawPaddle(p2bX, p2bY, colB2, nameB2);
 
   char cs = ballColorState();
   uint16_t ballColor;
@@ -118,16 +197,22 @@ void tftDrawGame() {
   tft.drawFastHLine(0, fy - 2, TFT_W, tft.color565(60, 60, 60));
   const __FlashStringHelper* ph;
   if      (rPhase == RP_SERVE)        ph = F("SERVE");
-  else if (rPhase == RP_FIRST_BOUNCE) ph = F("MUST BOUNCE");
-  else                                ph = F("FREE PLAY");
+  else if (rPhase == RP_FIRST_BOUNCE) ph = F("BOUNCE");
+  else                                ph = F("FREE");
   tft.setTextSize(1);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(4, fy);
   tft.print(ph);
-  tft.setCursor(4, fy + 10);
-  char buf2[22];
-  snprintf_P(buf2, sizeof(buf2), PSTR("Rally:%u Z:%d"), rallyCount, (int)bZ);
+  char buf2[28];
+  snprintf_P(buf2, sizeof(buf2), PSTR(" Ball(%d,%d,%d)"), bX, bY, (int)bZ);
   tft.print(buf2);
+
+  tft.setCursor(4, fy + 10);
+  char buf3[40];
+  snprintf_P(buf3, sizeof(buf3), PSTR("A1(%d,%d)A2(%d,%d)B1(%d,%d)B2(%d,%d)"),
+             p1aX, p1aY, p1bX, p1bY, p2aX, p2aY, p2bX, p2bY);
+  tft.print(buf3);
+
   printFooterLR(fy + 22, F("Hold=Leave"), F(""));
 
   tft.endWrite();
@@ -190,15 +275,6 @@ void tftDrawDetail(const char* title, const char** lines, int8_t count, const __
   printFooterLR(footerY + 4, footerL, footerR);
 }
 
-// ── BLOCKING LOADING FLASH ────────────────────────────────────
-void tftLoading(const __FlashStringHelper* msg) {
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(2);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(8, 112);
-  tft.print(msg);
-}
-
 // ── TEXT-ENTRY PROMPT ──────────────────────────────────────────
 void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.fillScreen(ST77XX_BLACK);
@@ -214,31 +290,6 @@ void tftPrompt(const __FlashStringHelper* label, const char* current) {
   // (right button) commits a character / finishes the whole name.
   printFooterLR(170, F("Scroll=Char"), F("Select=Pick"));
   printFooterLR(182, F("Hold=Back"),   F("Hold=Done"));
-}
-
-// ── 3-SECOND INFO FLASH ─────────────────────────────────────────
-void tftMessage(const __FlashStringHelper* msg) {
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(2);
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.setCursor(8, 112);
-  tft.print(msg);
-  delay(3000);
-}
-
-// ── YES/NO CONFIRM SCREEN ───────────────────────────────────────
-void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextSize(2);
-  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(8, 80);
-  tft.print(title);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(8, 110);
-  tft.print(line2);
-  // Scroll (left button) = No, Select (right button) = Yes - matches
-  // physical layout so no memorizing which press means what.
-  printFooterLR(170, F("Scroll=No"), F("Select=Yes"));
 }
 
 // ── AUDIO ──────────────────────────────────────────────────────
