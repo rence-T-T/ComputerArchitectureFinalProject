@@ -37,16 +37,16 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam);
 
 // ── AUDIO ──────────────────────────────────────────────────────
-// Track numbers passed straight to DFPlayer - no more string
-// compares, no more duplicate string tables between caller and
-// audio() itself. Matches the old strcmp_P track assignments 1:1.
 enum : uint8_t {
-  SND_BOOT = 1, SND_MATCH_START, SND_HIT, SND_FAULT_NET, SND_POINT,
-  SND_WIN, SND_SECOND_SERVER, SND_SIDE_OUT, SND_UNDO_FAIL, SND_UNDO,
-  SND_RESET, SND_CONFIRM
+  SND_BOOT = 1,
+  SND_START_RALLY,
+  SND_END_RALLY,
+  SND_WINNER,
+  SND_HIT,
+  SND_BUTTON
 };
-// Swap body with DFPlayer serial command when moving to hardware.
 void audio(uint8_t track);
+
 // ── DFPlayer Mini (audio) ────────────────────────────────────────
 extern SoftwareSerial dfSerial;
 extern DFPlayerMini_Fast dfPlayer;

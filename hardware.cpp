@@ -121,7 +121,7 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam) {
   const char* winnerName = (winningTeam == 0) ? T[selA].name : T[selB].name;
   char buf[24];
-  snprintf_P(buf, sizeof(buf), PSTR("Point: %s"), winnerName);
+  snprintf_P(buf, sizeof(buf), PSTR("Rally: %s"), winnerName);
   tftPopupDraw(reason, buf, ST77XX_YELLOW, nullptr, nullptr);
   delay(1200);
 }

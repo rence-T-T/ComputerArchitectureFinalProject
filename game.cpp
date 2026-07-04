@@ -127,7 +127,7 @@ void startGame() {
   gRun = true; lastTick = millis();
   st = ST_GAME;
   setFlags(0, false);
-  audio(SND_MATCH_START);
+  audio(SND_START_RALLY);
   spawnBall();
   pGame();
 }
@@ -178,7 +178,6 @@ void tickBall() {
   if ((bVXdir ==  1 && nx >= NET_X && bX < NET_X) ||
       (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
     if (newZ < NET_THRESHOLD) {
-      audio(SND_FAULT_NET);
       resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("NET FAULT"));
       return;
     }
@@ -286,6 +285,8 @@ void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason) {
   rallyCount++;
   pushSnap();
   if (reason) tftCallout(reason, rallyWinner);
+  audio(SND_END_RALLY);   // single sound for every way a rally can end
+
   if (rallyWinner == rSrvT) {
     if (rSrvT == 0) rSA = (uint8_t)ALU_add(rSA, 1);
     else            rSB = (uint8_t)ALU_add(rSB, 1);
@@ -297,7 +298,7 @@ void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason) {
 
     bool win = ALU_win(rSA, rSB);
     setFlags(rSrvT == 0 ? rSA : rSB, win);
-    audio(SND_POINT); pScore();
+    pScore();
     if (win) { gRun = false; endMatch(rSrvT); return; }
   } else {
     // Receiving team wins the rally
@@ -306,7 +307,6 @@ void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason) {
       rSrv    = 2;
       srvSlot = (srvSlot == 1) ? 2 : 1;
       setFlags(0, false);
-      audio(SND_SECOND_SERVER);
     } else {
       rSrvT = (rSrvT == 0) ? 1 : 0;
       rSrv  = 1;
@@ -314,7 +314,6 @@ void resolvePt(uint8_t rallyWinner, const __FlashStringHelper* reason) {
       else            srvSlot = swappedB ? 1 : 2;
       srvUsed = false;   // new team gets both servers
       setFlags(0, false);
-      audio(SND_SIDE_OUT);
     }
     pScore();
   }
@@ -350,7 +349,7 @@ void endMatch(uint8_t wt) {
 
   saveAll();
   fOV = true; pFlags();
-  audio(SND_WIN);
+  audio(SND_WINNER);
   st = ST_WIN;
   pWin(wt);
 }

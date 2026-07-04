@@ -8,8 +8,6 @@
 #include <avr/pgmspace.h>
 
 // ── ANALOG PADDLE CONTROLLERS ───────────────────────────────────
-// Unchanged - still the joystick paddle inputs, separate from the
-// menu/system buttons below. CTRL_CAL/CTRL_PIN live in PROGMEM.
 struct CtrlCal { int16_t normal, up, down, left, right; };
 
 static const CtrlCal CTRL_CAL[4] PROGMEM = {
@@ -192,6 +190,10 @@ void pollButtons() {
   BtnEvent evUndo   = updateButton(btnUndo);
   BtnEvent evReset  = updateButton(btnReset);
 
+  if (evScroll != BTN_NONE || evSelect != BTN_NONE || evUndo != BTN_NONE || evReset != BTN_NONE) {
+    audio(SND_BUTTON);
+  }
+
   if (iMode) {
     if      (evScroll == BTN_SHORT) cycleChar();
     else if (evScroll == BTN_LONG)  backspaceChar();
@@ -226,7 +228,7 @@ static void redrawCurrent() {
 void decode(uint8_t op) {
   if (op == OP_UND) {
     if (undoTop < 0) {
-      fN = true; pFlags(); audio(SND_UNDO_FAIL);
+      fN = true; pFlags();
       tftMessage(F("Nothing to undo"));
       redrawCurrent();
     } else {
@@ -241,7 +243,7 @@ void decode(uint8_t op) {
       resetPosA();
       resetPosB();
       undoTop--;
-      setFlags(0, false); audio(SND_UNDO); pScore();
+      setFlags(0, false); pScore();
       if (st == ST_GAME) pGame();
     }
     return;
@@ -355,7 +357,7 @@ void execDelConf(uint8_t op) {
     tftMessage(F("Team deleted"));
     st = ST_TEAMS; cur = 0; pTeams();
   }
-  if (op == OP_BCK || op == OP_DN) { st = ST_DETAIL; cur = 5; pDetail(detT); }
+  if (op == OP_BCK || op == OP_DN) { st = ST_DETAIL; cur = 3; pDetail(detT); }
 }
 
 void execHitType(uint8_t op) {
@@ -445,7 +447,6 @@ void execRstConf(uint8_t op) {
     mPts[0][0] = mPts[0][1] = mPts[1][0] = mPts[1][1] = 0;
     gRun = true;
     fZ = true; fOV = false; fN = false; pFlags();
-    audio(SND_RESET);
     spawnBall();
     st = ST_GAME; pGame();
   }
@@ -468,7 +469,7 @@ void execFlushConf(uint8_t op) {
     histHead = 0; histCnt = 0; undoTop = -1;
     selA = -1; selB = -1;   // stale picks must not survive a flush
     saveAll();
-    tftMessage(F("All data flushed"));
+    tftMessage(F("Data Flushed"));
     st = ST_MENU; cur = 0; pMenu();
   }
   if (op == OP_BCK || op == OP_DN) { st = ST_MENU; cur = 0; pMenu(); }
@@ -492,7 +493,7 @@ void onText() {
       for (int i = 0; i < MAX_PLAYERS && pi1 < 0; i++) if (!P[i].active) pi1 = i;
       for (int i = pi1+1; i < MAX_PLAYERS && pi2 < 0; i++) if (!P[i].active) pi2 = i;
       if (ti < 0 || pi1 < 0 || pi2 < 0) {
-        tftMessage(F("Limit reached"));
+        tftMessage(F("Limit!"));
         st = ST_TEAMS; cur = 0; pTeams(); break;
       }
       strncpy(T[ti].name, tmpTN, NAME_LEN);
@@ -504,8 +505,7 @@ void onText() {
       P[pi2].teamIdx = ti; P[pi2].careerPts = 0; P[pi2].highScore = 0; P[pi2].played = 0; P[pi2].active = true;
       P[pi2].hitType[0] = P[pi2].hitType[1] = P[pi2].hitType[2] = HT_NORMAL;
       saveAll();
-      audio(SND_CONFIRM);
-      tftMessage(F("Team registered!"));
+      tftMessage(F("Registered!"));
       htPlayer = pi1; htChainPlayer2 = pi2; htCur = 0;
       htFinalState = ST_TEAMS; htFinalCur = 0;
       st = ST_HITTYPE; pHitType();
