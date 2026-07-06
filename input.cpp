@@ -16,7 +16,7 @@ static const CtrlCal CTRL_CAL[4] PROGMEM = {
   { 511, 54, 972, 969, 51 },   // P2A
   { 506, 58, 960, 971, 40 },   // P2B
 };
-static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A4, A5 };
+static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A0, A1 };
 
 static uint8_t classifyDir(int16_t raw, uint8_t idx) {
   CtrlCal cal;
