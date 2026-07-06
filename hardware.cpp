@@ -1,5 +1,6 @@
 #include "hardware.h"
 #include "globals.h"
+#include "helpers.h"
 #include "game.h"
 // DEBUG / DBG() now live in config.h (pulled in via hardware.h)
 
@@ -75,7 +76,7 @@ static void printFooterLR(int16_t y, const __FlashStringHelper* left, const __Fl
 // instead of each carrying its own copy of the fillScreen/setCursor/
 // print boilerplate. line2 is a plain RAM string so callers that need
 // to splice in runtime data (like tftCallout's winner name) can just
-// snprintf into a stack buffer and pass it straight in.
+// build it into a stack buffer and pass it straight in.
 static char popBuf[24];
 static const char* popFS(const __FlashStringHelper* f) {
   strncpy_P(popBuf, (PGM_P)f, sizeof(popBuf) - 1);
@@ -121,9 +122,21 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam) {
   const char* winnerName = (winningTeam == 0) ? T[selA].name : T[selB].name;
   char buf[24];
-  snprintf_P(buf, sizeof(buf), PSTR("Rally: %s"), winnerName);
+  char* p = appendStr_P(buf, PSTR("Rally: "));
+  appendStr(p, winnerName);
   tftPopupDraw(reason, buf, ST77XX_YELLOW, nullptr, nullptr);
   delay(1200);
+}
+
+// ── SMALL FOOTER-ROW COORD FORMATTER (e.g. "A1(12,7)") ──────────
+static void fmtCoord(char* dst, PGM_P label, int8_t x, int8_t y) {
+  char* p = appendStr_P(dst, label);
+  *p++ = '(';
+  p = appendInt(p, x);
+  *p++ = ',';
+  p = appendInt(p, y);
+  *p++ = ')';
+  *p = '\0';
 }
 
 void tftDrawGame() {
@@ -147,10 +160,19 @@ void tftDrawGame() {
   // ── HEADER ROW 1: team scores / server / rally count ────────────
   tft.setTextSize(1);
   char h0[10], h1[10], h2[10], h3[10];
-  snprintf_P(h0, sizeof(h0), PSTR("A:%02d"),  rSA);
-  snprintf_P(h1, sizeof(h1), PSTR("Srv:%d"),  rSrv);
-  snprintf_P(h2, sizeof(h2), PSTR("B:%02d"),  rSB);
-  snprintf_P(h3, sizeof(h3), PSTR("R:%u"),    rallyCount);
+  char* p;
+  p = appendStr_P(h0, PSTR("A:"));
+  if (rSA < 10) *p++ = '0';
+  p = appendInt(p, rSA);
+  *p = '\0';
+  p = appendStr_P(h1, PSTR("Srv:"));
+  appendInt(p, rSrv);
+  p = appendStr_P(h2, PSTR("B:"));
+  if (rSB < 10) *p++ = '0';
+  p = appendInt(p, rSB);
+  *p = '\0';
+  p = appendStr_P(h3, PSTR("R:"));
+  appendUInt(p, rallyCount);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(COL[0], 4); tft.print(h0);
   tft.setCursor(COL[1], 4); tft.print(h1);
@@ -163,10 +185,10 @@ void tftDrawGame() {
   // mPts[0][0]=A1, mPts[0][1]=A2, mPts[1][0]=B1, mPts[1][1]=B2,
   // matching drawPaddle()'s labels one-to-one.
   char s0[8], s1[8], s2[8], s3[8];
-  snprintf_P(s0, sizeof(s0), PSTR("A1:%d"), mPts[0][0]);
-  snprintf_P(s1, sizeof(s1), PSTR("A2:%d"), mPts[0][1]);
-  snprintf_P(s2, sizeof(s2), PSTR("B1:%d"), mPts[1][0]);
-  snprintf_P(s3, sizeof(s3), PSTR("B2:%d"), mPts[1][1]);
+  p = appendStr_P(s0, PSTR("A1:")); appendInt(p, mPts[0][0]);
+  p = appendStr_P(s1, PSTR("A2:")); appendInt(p, mPts[0][1]);
+  p = appendStr_P(s2, PSTR("B1:")); appendInt(p, mPts[1][0]);
+  p = appendStr_P(s3, PSTR("B2:")); appendInt(p, mPts[1][1]);
   tft.setTextColor(colA1, ST77XX_BLACK); tft.setCursor(COL[0], 15); tft.print(s0);
   tft.setTextColor(colA2, ST77XX_BLACK); tft.setCursor(COL[1], 15); tft.print(s1);
   tft.setTextColor(colB1, ST77XX_BLACK); tft.setCursor(COL[2], 15); tft.print(s2);
@@ -188,7 +210,7 @@ void tftDrawGame() {
 
   int16_t netX = CX0 + NET_X * SX - 1;   // 2px centered on the column29/30 boundary
   tft.fillRect(netX, iby, 2, ibh, ST77XX_WHITE);
-  
+
   tft.drawFastVLine(CX0 + NVZ_L_START * SX, iby, ibh, 0x6DBF);
   tft.drawFastVLine(CX0 + NVZ_R_END   * SX, iby, ibh, 0x6DBF);
 
@@ -253,16 +275,23 @@ void tftDrawGame() {
   tft.setCursor(COL[0], fy);
   tft.print(ph);
   char ballBuf[20];
-  snprintf_P(ballBuf, sizeof(ballBuf), PSTR("Ball(%d,%d,%d)"), bX, bY, (int)bZ);
+  p = appendStr_P(ballBuf, PSTR("Ball("));
+  p = appendInt(p, bX);
+  *p++ = ',';
+  p = appendInt(p, bY);
+  *p++ = ',';
+  p = appendInt(p, (int)bZ);
+  *p++ = ')';
+  *p = '\0';
   tft.setCursor(COL[1], fy);
   tft.print(ballBuf);
 
   // ── FOOTER ROW 2: raw paddle coordinates, one per column ─────────
   char c0[14], c1[14], c2[14], c3[14];
-  snprintf_P(c0, sizeof(c0), PSTR("A1(%d,%d)"), p1aX, p1aY);
-  snprintf_P(c1, sizeof(c1), PSTR("A2(%d,%d)"), p1bX, p1bY);
-  snprintf_P(c2, sizeof(c2), PSTR("B1(%d,%d)"), p2aX, p2aY);
-  snprintf_P(c3, sizeof(c3), PSTR("B2(%d,%d)"), p2bX, p2bY);
+  fmtCoord(c0, PSTR("A1"), p1aX, p1aY);
+  fmtCoord(c1, PSTR("A2"), p1bX, p1bY);
+  fmtCoord(c2, PSTR("B1"), p2aX, p2aY);
+  fmtCoord(c3, PSTR("B2"), p2bX, p2bY);
   tft.setCursor(COL[0], fy + 10); tft.print(c0);
   tft.setCursor(COL[1], fy + 10); tft.print(c1);
   tft.setCursor(COL[2], fy + 10); tft.print(c2);
@@ -413,8 +442,14 @@ void pScore() {
   digitalWrite(PIN_595_LATCH, HIGH);
 
   DBG(
+    char* dp;
     char buf[16];
-    snprintf_P(buf, sizeof(buf), PSTR("[7SEG] %02d|S:%d|%02d"), rSA, rSrv, rSB);
+    dp = appendStr_P(buf, PSTR("[7SEG] "));
+    dp = appendInt(dp, rSA);
+    dp = appendStr_P(dp, PSTR("|S:"));
+    dp = appendInt(dp, rSrv);
+    dp = appendStr_P(dp, PSTR("|"));
+    appendInt(dp, rSB);
     Serial.println(buf);
   )
 }
