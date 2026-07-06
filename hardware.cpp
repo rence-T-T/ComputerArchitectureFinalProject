@@ -112,7 +112,7 @@ void tftMessage(const __FlashStringHelper* msg) {
 void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
   // Scroll (left button) = No, Select (right button) = Yes - matches
   // physical layout so no memorizing which press means what.
-  tftPopupDraw(title, popFS(line2), ST77XX_CYAN, F("Scroll=No"), F("Select=Yes"));
+  tftPopupDraw(title, popFS(line2), ST77XX_CYAN, F("N"), F("Y"));
 }
 
 // ── POINT CALLOUT ────────────────────────────────────────────────
@@ -341,8 +341,8 @@ void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.print('_');
   // Scroll (left button) picks the character / backs out; Select
   // (right button) commits a character / finishes the whole name.
-  printFooterLR(170, F("Scroll=Char"), F("Select=Pick"));
-  printFooterLR(182, F("Hold=Back"),   F("Hold=Done"));
+  printFooterLR(170, F("Char"), F("Pick"));
+  printFooterLR(182, F("*Back"),   F("*Done"));
 }
 
 // ── AUDIO ──────────────────────────────────────────────────────
@@ -358,6 +358,10 @@ SoftwareSerial dfSerial(4, 5);
 DFPlayerMini_Fast dfPlayer;
 
 void dfInit() {
+  pinMode(PIN_595_LATCH, OUTPUT);
+  digitalWrite(PIN_595_LATCH, LOW);
+  mcpInit();
+
   dfSerial.begin(9600);
   delay(1000);   // let the DFPlayer Mini finish its own boot/SD-mount before we talk to it
   dfPlayer.begin(dfSerial, /*ackFeedback=*/true);
@@ -365,24 +369,81 @@ void dfInit() {
   delay(100);    // small settle time after volume command before the next play()
 }
 
-// ── 7-SEG SIMULATION ───────────────────────────────────────────
-// Placeholder only - real hardware target is 74HC595 shiftOut, not Serial.
-// Collapsed into a single buffer + one Serial call instead of multiple
-// print()/println() calls, since each distinct print() overload used
-// (char, int, etc.) pulls its own code into the binary. One snprintf_P
-// and one println() call cuts that down to a single overload.
+// ── 7-SEG SEGMENT TABLE ──────────────────────────────────────────
+// Bit0=a Bit1=b Bit2=c Bit3=d Bit4=e Bit5=f Bit6=g Bit7=dp(unused)
+// Common cathode, segment ON when its 595 output is HIGH.
+static const uint8_t SEG_MAP[10] PROGMEM = {
+  0b00111111, // 0
+  0b00000110, // 1
+  0b01011011, // 2
+  0b01001111, // 3
+  0b01100110, // 4
+  0b01101101, // 5
+  0b01111101, // 6
+  0b00000111, // 7
+  0b01111111, // 8
+  0b01101111  // 9
+};
+
+// ── 74HC595 x5 (real shiftOut) ───────────────────────────────────
+// Chain order: chip1 closest to Arduino DS, chip5 furthest.
+// chip1->digit1 (Team A tens), chip2->digit2 (Team A ones),
+// chip3->digit3 (server), chip4->digit4 (Team B tens),
+// chip5->digit5 (Team B ones).
+// Because of how cascading shift registers work, the LAST byte
+// shiftOut() sends ends up in the FIRST chip in the chain - so we
+// send chip5's byte first and chip1's byte last.
 void pScore() {
-  char buf[16];
-  snprintf_P(buf, sizeof(buf), PSTR("[7SEG] %02d|S:%d|%02d"), rSA, rSrv, rSB);
-  Serial.println(buf);
+  uint8_t aTens = rSA / 10, aOnes = rSA % 10;
+  uint8_t bTens = rSB / 10, bOnes = rSB % 10;
+  uint8_t srvDigit = rSrv;   // only ever 1 or 2, fits a single digit fine
+
+  uint8_t d1 = pgm_read_byte(&SEG_MAP[aTens]);
+  uint8_t d2 = pgm_read_byte(&SEG_MAP[aOnes]);
+  uint8_t d3 = pgm_read_byte(&SEG_MAP[srvDigit]);
+  uint8_t d4 = pgm_read_byte(&SEG_MAP[bTens]);
+  uint8_t d5 = pgm_read_byte(&SEG_MAP[bOnes]);
+
+  digitalWrite(PIN_595_LATCH, LOW);
+  shiftOut(MOSI, SCK, MSBFIRST, d5);
+  shiftOut(MOSI, SCK, MSBFIRST, d4);
+  shiftOut(MOSI, SCK, MSBFIRST, d3);
+  shiftOut(MOSI, SCK, MSBFIRST, d2);
+  shiftOut(MOSI, SCK, MSBFIRST, d1);
+  digitalWrite(PIN_595_LATCH, HIGH);
+
+  DBG(
+    char buf[16];
+    snprintf_P(buf, sizeof(buf), PSTR("[7SEG] %02d|S:%d|%02d"), rSA, rSrv, rSB);
+    Serial.println(buf);
+  )
 }
 
-// ── FLAGS ──────────────────────────────────────────────────────
-// No Serial output - only pScore() feeds the shift registers for now.
-// This stays a stub until the MCP23017 wiring for fZ/fOV/fN goes in.
-void pFlags() {
-  // Placeholder for future MCP23017 digitalWrite calls.
+// ── MCP23017 (real I2C register writes) ──────────────────────────
+static void mcpWrite(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(MCP23017_ADDR);
+  Wire.write(reg);
+  Wire.write(val);
+  Wire.endTransmission();
 }
+
+void mcpInit() {
+  Wire.begin();
+  // GPA4/5/6 = outputs (0 in IODIR), all other GPA/GPB bits left as
+  // inputs (1) since Point/Side-out buttons aren't implemented yet
+  // and GPB0-7/GPA7 are reserved for future use.
+  mcpWrite(MCP_IODIRA, 0b10001111);
+  mcpWrite(MCP_OLATA, 0x00);   // all 3 LEDs off at boot
+}
+
+void pFlags() {
+  uint8_t val = 0;
+  if (fZ)  val |= (1 << LED_BIT_ZERO);
+  if (fOV) val |= (1 << LED_BIT_OVERFLOW);
+  if (fN)  val |= (1 << LED_BIT_NEG);
+  mcpWrite(MCP_OLATA, val);
+}
+
 // ── FLAGS (ALU-style status register) ───────────────────────────
 // val = the score just written (post ALU_add), win = ALU_win() result.
 // Mirrors a classic Z/N/V flags register: Z=zero, N=negative (unused

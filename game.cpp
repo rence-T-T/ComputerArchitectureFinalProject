@@ -91,10 +91,7 @@ void rollDeflection(int8_t section) {
 
 void processHit(uint8_t team, int8_t centerY, int8_t ny, int8_t hitterIdx) {
   int8_t  section = sectionOf(centerY, ny);
-  uint8_t ht = HT_NORMAL;
-  if (hitterIdx >= 0 && hitterIdx < MAX_PLAYERS && P[hitterIdx].active) {
-    ht = P[hitterIdx].hitType[section];
-  }
+  uint8_t ht = P[hitterIdx].hitType[section];
   applyHitType(ht);
   rollDeflection(section);
   bVXdir = (team == 0) ? 1 : -1;
@@ -176,14 +173,14 @@ void tickBall() {
   if ((bVXdir ==  1 && nx >= NET_X && bX < NET_X) ||
       (bVXdir == -1 && nx <= NET_X && bX > NET_X)) {
     if (newZ < NET_THRESHOLD) {
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("NET FAULT"));
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("NET F"));
       return;
     }
   }
 
   if (ny < 0 || ny >= CH) {
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
-    else              resolvePt(ballLastHitTeam, F("OUT OF BOUNDS"));
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT BOUNDS"));
+    else              resolvePt(ballLastHitTeam, F("OUT BOUNDS"));
     return;
   }
 
@@ -198,10 +195,10 @@ void tickBall() {
 
       if (nx <= px && paddleCoversY(py, ny)) {
         if (inKitchenA(px) && bZ > 0 && !lastBounceInKitchen) {
-          resolvePt(1, F("KITCHEN FAULT: A")); return;
+          resolvePt(1, F("KIT F: A")); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          resolvePt(1, F("MUST BOUNCE: A")); return;
+          resolvePt(1, F("BOUNCE: A")); return;
         }
         int8_t hitterIdx = isA ? T[selA].p1 : T[selA].p2;
         processHit(0, py, ny, hitterIdx);
@@ -222,10 +219,10 @@ void tickBall() {
 
       if (nx >= px && paddleCoversY(py, ny)) {
         if (inKitchenB(px) && bZ > 0 && !lastBounceInKitchen) {
-          resolvePt(0, F("KITCHEN FAULT: B")); return;
+          resolvePt(0, F("KIT F: B")); return;
         }
         if ((rPhase == RP_SERVE || rPhase == RP_FIRST_BOUNCE) && bounces == 0) {
-          resolvePt(0, F("MUST BOUNCE: B")); return;
+          resolvePt(0, F("BOUNCE: B")); return;
         }
         int8_t hitterIdx = isA ? T[selB].p1 : T[selB].p2;
         processHit(1, py, ny, hitterIdx);
@@ -236,8 +233,8 @@ void tickBall() {
   }
 
   if (nx < 0 || nx >= CW) {
-    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
-    else              resolvePt(ballLastHitTeam, F("OUT OF BOUNDS"));
+    if (bounces == 0) resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT BOUNDS"));
+    else              resolvePt(ballLastHitTeam, F("OUT BOUNDS"));
     return;
   }
 
@@ -245,7 +242,7 @@ void tickBall() {
     bounces++;
 
     if (bounces >= 2) {
-      resolvePt(ballLastHitTeam, F("DOUBLE BOUNCE"));
+      resolvePt(ballLastHitTeam, F("DBOUNCE"));
       return;
     }
 
@@ -253,7 +250,7 @@ void tickBall() {
     bool inY = (ny >= Y_IN_MIN  && ny <= Y_IN_MAX);
     lastBounceInKitchen = inKitchenA(nx) || inKitchenB(nx);
     if (!inX || !inY) {
-      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT OF BOUNDS"));
+      resolvePt(ballLastHitTeam == 0 ? 1 : 0, F("OUT BOUNDS"));
       return;
     }
 
@@ -328,7 +325,6 @@ void endMatch(uint8_t wt) {
     int8_t ti = (t == 0) ? selA : selB;
     for (int s = 0; s < 2; s++) {
       int8_t pi = (s == 0) ? T[ti].p1 : T[ti].p2;
-      if (pi < 0 || !P[pi].active) continue;
       P[pi].careerPts += mPts[t][s];
       P[pi].played++;
       if (mPts[t][s] > P[pi].highScore) P[pi].highScore = mPts[t][s];

@@ -5,6 +5,7 @@
 #define _SS_MAX_RX_BUFF 16
 #include <SoftwareSerial.h>
 #include <DFPlayerMini_Fast.h>
+#include <Wire.h>
 #include "config.h"
 
 
@@ -24,16 +25,12 @@ extern Adafruit_ST7789 tft;
 void tftInit();
 void tftSplash(const char* line1, const char* line2);
 void tftDrawGame();
-// footerL is drawn under the Scroll button (left), footerR under the
-// Select button (right) - keeps on-screen text spatially matched to
-// which physical button does what.
 void tftDrawMenu(const char* title, const char** items, int8_t count, int8_t selected, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR);
 void tftDrawDetail(const char* title, const char** lines, int8_t count, const __FlashStringHelper* footerL, const __FlashStringHelper* footerR);
 void tftLoading(const __FlashStringHelper* msg);
 void tftPrompt(const __FlashStringHelper* label, const char* current);
 void tftMessage(const __FlashStringHelper* msg);
 void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2);
-// Brief blocking flash showing why a point ended and who it went to.
 void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam);
 
 // ── AUDIO ──────────────────────────────────────────────────────
@@ -52,12 +49,11 @@ extern SoftwareSerial dfSerial;
 extern DFPlayerMini_Fast dfPlayer;
 void dfInit();
 
-// ── 7-SEG SIMULATION ───────────────────────────────────────────
-// Swap body with 74HC595 shiftOut when moving to hardware.
+// ── 7-SEG (real 74HC595 shiftOut) ────────────────────────────────
 void pScore();
 
-// ── FLAGS ──────────────────────────────────────────────────────
-// Swap body with MCP23017 digitalWrite when moving to hardware.
+// ── FLAGS (real MCP23017) ────────────────────────────────────────
+void mcpInit();
 void pFlags();
 void setFlags(int val, bool win);
 
