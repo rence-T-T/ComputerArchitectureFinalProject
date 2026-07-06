@@ -117,3 +117,17 @@
 // ── EEPROM ─────────────────────────────────────────────────────
 #define EEPROM_MAGIC 0xAB
 #define EEPROM_VER   0x05   // bumped: MatchRec grew (matchNum), added totalMatches
+
+// ── 74HC595 (7-SEGMENT DRIVER) ──────────────────────────────────
+// DS   -> Pin 11 (MOSI, shared with TFT SPI)
+// SHCP -> Pin 13 (SCK,  shared with TFT SPI)
+// STCP -> Pin 7  (latch, dedicated)
+#define PIN_595_LATCH   7
+
+// ── MCP23017 (STATUS FLAG LEDS) ─────────────────────────────────
+#define MCP23017_ADDR    0x20
+#define MCP_IODIRA       0x00
+#define MCP_OLATA        0x14
+#define LED_BIT_ZERO     4   // GPA4
+#define LED_BIT_OVERFLOW 5   // GPA5
+#define LED_BIT_NEG      6   // GPA6

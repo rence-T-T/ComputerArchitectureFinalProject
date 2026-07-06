@@ -1,5 +1,6 @@
 #include "hardware.h"
 #include "globals.h"
+#include "helpers.h"
 #include "game.h"
 // DEBUG / DBG() now live in config.h (pulled in via hardware.h)
 
@@ -75,7 +76,7 @@ static void printFooterLR(int16_t y, const __FlashStringHelper* left, const __Fl
 // instead of each carrying its own copy of the fillScreen/setCursor/
 // print boilerplate. line2 is a plain RAM string so callers that need
 // to splice in runtime data (like tftCallout's winner name) can just
-// snprintf into a stack buffer and pass it straight in.
+// build it into a stack buffer and pass it straight in.
 static char popBuf[24];
 static const char* popFS(const __FlashStringHelper* f) {
   strncpy_P(popBuf, (PGM_P)f, sizeof(popBuf) - 1);
@@ -112,7 +113,7 @@ void tftMessage(const __FlashStringHelper* msg) {
 void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* line2) {
   // Scroll (left button) = No, Select (right button) = Yes - matches
   // physical layout so no memorizing which press means what.
-  tftPopupDraw(title, popFS(line2), ST77XX_CYAN, F("Scroll=No"), F("Select=Yes"));
+  tftPopupDraw(title, popFS(line2), ST77XX_CYAN, F("N"), F("Y"));
 }
 
 // ── POINT CALLOUT ────────────────────────────────────────────────
@@ -121,9 +122,21 @@ void tftConfirm(const __FlashStringHelper* title, const __FlashStringHelper* lin
 void tftCallout(const __FlashStringHelper* reason, uint8_t winningTeam) {
   const char* winnerName = (winningTeam == 0) ? T[selA].name : T[selB].name;
   char buf[24];
-  snprintf_P(buf, sizeof(buf), PSTR("Rally: %s"), winnerName);
+  char* p = appendStr_P(buf, PSTR("Rally: "));
+  appendStr(p, winnerName);
   tftPopupDraw(reason, buf, ST77XX_YELLOW, nullptr, nullptr);
   delay(1200);
+}
+
+// ── SMALL FOOTER-ROW COORD FORMATTER (e.g. "A1(12,7)") ──────────
+static void fmtCoord(char* dst, PGM_P label, int8_t x, int8_t y) {
+  char* p = appendStr_P(dst, label);
+  *p++ = '(';
+  p = appendInt(p, x);
+  *p++ = ',';
+  p = appendInt(p, y);
+  *p++ = ')';
+  *p = '\0';
 }
 
 void tftDrawGame() {
@@ -147,10 +160,19 @@ void tftDrawGame() {
   // ── HEADER ROW 1: team scores / server / rally count ────────────
   tft.setTextSize(1);
   char h0[10], h1[10], h2[10], h3[10];
-  snprintf_P(h0, sizeof(h0), PSTR("A:%02d"),  rSA);
-  snprintf_P(h1, sizeof(h1), PSTR("Srv:%d"),  rSrv);
-  snprintf_P(h2, sizeof(h2), PSTR("B:%02d"),  rSB);
-  snprintf_P(h3, sizeof(h3), PSTR("R:%u"),    rallyCount);
+  char* p;
+  p = appendStr_P(h0, PSTR("A:"));
+  if (rSA < 10) *p++ = '0';
+  p = appendInt(p, rSA);
+  *p = '\0';
+  p = appendStr_P(h1, PSTR("Srv:"));
+  appendInt(p, rSrv);
+  p = appendStr_P(h2, PSTR("B:"));
+  if (rSB < 10) *p++ = '0';
+  p = appendInt(p, rSB);
+  *p = '\0';
+  p = appendStr_P(h3, PSTR("R:"));
+  appendUInt(p, rallyCount);
   tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
   tft.setCursor(COL[0], 4); tft.print(h0);
   tft.setCursor(COL[1], 4); tft.print(h1);
@@ -163,10 +185,10 @@ void tftDrawGame() {
   // mPts[0][0]=A1, mPts[0][1]=A2, mPts[1][0]=B1, mPts[1][1]=B2,
   // matching drawPaddle()'s labels one-to-one.
   char s0[8], s1[8], s2[8], s3[8];
-  snprintf_P(s0, sizeof(s0), PSTR("A1:%d"), mPts[0][0]);
-  snprintf_P(s1, sizeof(s1), PSTR("A2:%d"), mPts[0][1]);
-  snprintf_P(s2, sizeof(s2), PSTR("B1:%d"), mPts[1][0]);
-  snprintf_P(s3, sizeof(s3), PSTR("B2:%d"), mPts[1][1]);
+  p = appendStr_P(s0, PSTR("A1:")); appendInt(p, mPts[0][0]);
+  p = appendStr_P(s1, PSTR("A2:")); appendInt(p, mPts[0][1]);
+  p = appendStr_P(s2, PSTR("B1:")); appendInt(p, mPts[1][0]);
+  p = appendStr_P(s3, PSTR("B2:")); appendInt(p, mPts[1][1]);
   tft.setTextColor(colA1, ST77XX_BLACK); tft.setCursor(COL[0], 15); tft.print(s0);
   tft.setTextColor(colA2, ST77XX_BLACK); tft.setCursor(COL[1], 15); tft.print(s1);
   tft.setTextColor(colB1, ST77XX_BLACK); tft.setCursor(COL[2], 15); tft.print(s2);
@@ -188,7 +210,7 @@ void tftDrawGame() {
 
   int16_t netX = CX0 + NET_X * SX - 1;   // 2px centered on the column29/30 boundary
   tft.fillRect(netX, iby, 2, ibh, ST77XX_WHITE);
-  
+
   tft.drawFastVLine(CX0 + NVZ_L_START * SX, iby, ibh, 0x6DBF);
   tft.drawFastVLine(CX0 + NVZ_R_END   * SX, iby, ibh, 0x6DBF);
 
@@ -253,16 +275,23 @@ void tftDrawGame() {
   tft.setCursor(COL[0], fy);
   tft.print(ph);
   char ballBuf[20];
-  snprintf_P(ballBuf, sizeof(ballBuf), PSTR("Ball(%d,%d,%d)"), bX, bY, (int)bZ);
+  p = appendStr_P(ballBuf, PSTR("Ball("));
+  p = appendInt(p, bX);
+  *p++ = ',';
+  p = appendInt(p, bY);
+  *p++ = ',';
+  p = appendInt(p, (int)bZ);
+  *p++ = ')';
+  *p = '\0';
   tft.setCursor(COL[1], fy);
   tft.print(ballBuf);
 
   // ── FOOTER ROW 2: raw paddle coordinates, one per column ─────────
   char c0[14], c1[14], c2[14], c3[14];
-  snprintf_P(c0, sizeof(c0), PSTR("A1(%d,%d)"), p1aX, p1aY);
-  snprintf_P(c1, sizeof(c1), PSTR("A2(%d,%d)"), p1bX, p1bY);
-  snprintf_P(c2, sizeof(c2), PSTR("B1(%d,%d)"), p2aX, p2aY);
-  snprintf_P(c3, sizeof(c3), PSTR("B2(%d,%d)"), p2bX, p2bY);
+  fmtCoord(c0, PSTR("A1"), p1aX, p1aY);
+  fmtCoord(c1, PSTR("A2"), p1bX, p1bY);
+  fmtCoord(c2, PSTR("B1"), p2aX, p2aY);
+  fmtCoord(c3, PSTR("B2"), p2bX, p2bY);
   tft.setCursor(COL[0], fy + 10); tft.print(c0);
   tft.setCursor(COL[1], fy + 10); tft.print(c1);
   tft.setCursor(COL[2], fy + 10); tft.print(c2);
@@ -341,8 +370,8 @@ void tftPrompt(const __FlashStringHelper* label, const char* current) {
   tft.print('_');
   // Scroll (left button) picks the character / backs out; Select
   // (right button) commits a character / finishes the whole name.
-  printFooterLR(170, F("Scroll=Char"), F("Select=Pick"));
-  printFooterLR(182, F("Hold=Back"),   F("Hold=Done"));
+  printFooterLR(170, F("Char"), F("Pick"));
+  printFooterLR(182, F("*Back"),   F("*Done"));
 }
 
 // ── AUDIO ──────────────────────────────────────────────────────
@@ -358,6 +387,10 @@ SoftwareSerial dfSerial(4, 5);
 DFPlayerMini_Fast dfPlayer;
 
 void dfInit() {
+  pinMode(PIN_595_LATCH, OUTPUT);
+  digitalWrite(PIN_595_LATCH, LOW);
+  mcpInit();
+
   dfSerial.begin(9600);
   delay(1000);   // let the DFPlayer Mini finish its own boot/SD-mount before we talk to it
   dfPlayer.begin(dfSerial, /*ackFeedback=*/true);
@@ -365,24 +398,87 @@ void dfInit() {
   delay(100);    // small settle time after volume command before the next play()
 }
 
-// ── 7-SEG SIMULATION ───────────────────────────────────────────
-// Placeholder only - real hardware target is 74HC595 shiftOut, not Serial.
-// Collapsed into a single buffer + one Serial call instead of multiple
-// print()/println() calls, since each distinct print() overload used
-// (char, int, etc.) pulls its own code into the binary. One snprintf_P
-// and one println() call cuts that down to a single overload.
+// ── 7-SEG SEGMENT TABLE ──────────────────────────────────────────
+// Bit0=a Bit1=b Bit2=c Bit3=d Bit4=e Bit5=f Bit6=g Bit7=dp(unused)
+// Common cathode, segment ON when its 595 output is HIGH.
+static const uint8_t SEG_MAP[10] PROGMEM = {
+  0b00111111, // 0
+  0b00000110, // 1
+  0b01011011, // 2
+  0b01001111, // 3
+  0b01100110, // 4
+  0b01101101, // 5
+  0b01111101, // 6
+  0b00000111, // 7
+  0b01111111, // 8
+  0b01101111  // 9
+};
+
+// ── 74HC595 x5 (real shiftOut) ───────────────────────────────────
+// Chain order: chip1 closest to Arduino DS, chip5 furthest.
+// chip1->digit1 (Team A tens), chip2->digit2 (Team A ones),
+// chip3->digit3 (server), chip4->digit4 (Team B tens),
+// chip5->digit5 (Team B ones).
+// Because of how cascading shift registers work, the LAST byte
+// shiftOut() sends ends up in the FIRST chip in the chain - so we
+// send chip5's byte first and chip1's byte last.
 void pScore() {
-  char buf[16];
-  snprintf_P(buf, sizeof(buf), PSTR("[7SEG] %02d|S:%d|%02d"), rSA, rSrv, rSB);
-  Serial.println(buf);
+  uint8_t aTens = rSA / 10, aOnes = rSA % 10;
+  uint8_t bTens = rSB / 10, bOnes = rSB % 10;
+  uint8_t srvDigit = rSrv;   // only ever 1 or 2, fits a single digit fine
+
+  uint8_t d1 = pgm_read_byte(&SEG_MAP[aTens]);
+  uint8_t d2 = pgm_read_byte(&SEG_MAP[aOnes]);
+  uint8_t d3 = pgm_read_byte(&SEG_MAP[srvDigit]);
+  uint8_t d4 = pgm_read_byte(&SEG_MAP[bTens]);
+  uint8_t d5 = pgm_read_byte(&SEG_MAP[bOnes]);
+
+  digitalWrite(PIN_595_LATCH, LOW);
+  shiftOut(MOSI, SCK, MSBFIRST, d5);
+  shiftOut(MOSI, SCK, MSBFIRST, d4);
+  shiftOut(MOSI, SCK, MSBFIRST, d3);
+  shiftOut(MOSI, SCK, MSBFIRST, d2);
+  shiftOut(MOSI, SCK, MSBFIRST, d1);
+  digitalWrite(PIN_595_LATCH, HIGH);
+
+  DBG(
+    char* dp;
+    char buf[16];
+    dp = appendStr_P(buf, PSTR("[7SEG] "));
+    dp = appendInt(dp, rSA);
+    dp = appendStr_P(dp, PSTR("|S:"));
+    dp = appendInt(dp, rSrv);
+    dp = appendStr_P(dp, PSTR("|"));
+    appendInt(dp, rSB);
+    Serial.println(buf);
+  )
 }
 
-// ── FLAGS ──────────────────────────────────────────────────────
-// No Serial output - only pScore() feeds the shift registers for now.
-// This stays a stub until the MCP23017 wiring for fZ/fOV/fN goes in.
-void pFlags() {
-  // Placeholder for future MCP23017 digitalWrite calls.
+// ── MCP23017 (real I2C register writes) ──────────────────────────
+static void mcpWrite(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(MCP23017_ADDR);
+  Wire.write(reg);
+  Wire.write(val);
+  Wire.endTransmission();
 }
+
+void mcpInit() {
+  Wire.begin();
+  // GPA4/5/6 = outputs (0 in IODIR), all other GPA/GPB bits left as
+  // inputs (1) since Point/Side-out buttons aren't implemented yet
+  // and GPB0-7/GPA7 are reserved for future use.
+  mcpWrite(MCP_IODIRA, 0b10001111);
+  mcpWrite(MCP_OLATA, 0x00);   // all 3 LEDs off at boot
+}
+
+void pFlags() {
+  uint8_t val = 0;
+  if (fZ)  val |= (1 << LED_BIT_ZERO);
+  if (fOV) val |= (1 << LED_BIT_OVERFLOW);
+  if (fN)  val |= (1 << LED_BIT_NEG);
+  mcpWrite(MCP_OLATA, val);
+}
+
 // ── FLAGS (ALU-style status register) ───────────────────────────
 // val = the score just written (post ALU_add), win = ALU_win() result.
 // Mirrors a classic Z/N/V flags register: Z=zero, N=negative (unused

@@ -39,7 +39,7 @@
 #include "input.h"
 
 void setup() {
-  Serial.begin(115200);   // kept for pScore() diagnostics
+  //Serial.begin(115200);   // kept for pScore() diagnostics
   randomSeed(analogRead(A0));   // unconnected pin noise -> seed for hit-type rolls
   buttonsInit();
   tftInit();

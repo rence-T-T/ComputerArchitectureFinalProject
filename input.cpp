@@ -16,7 +16,7 @@ static const CtrlCal CTRL_CAL[4] PROGMEM = {
   { 511, 54, 972, 969, 51 },   // P2A
   { 506, 58, 960, 971, 40 },   // P2B
 };
-static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A4, A5 };
+static const uint8_t CTRL_PIN[4] PROGMEM = { A2, A3, A0, A1 };
 
 static uint8_t classifyDir(int16_t raw, uint8_t idx) {
   CtrlCal cal;
@@ -127,8 +127,8 @@ static void redrawPrompt() {
 
   switch (st) {
     case ST_ADD_TN: tftPrompt(F("Team name:"),     disp); break;
-    case ST_ADD_P1: tftPrompt(F("Player 1 name:"), disp); break;
-    case ST_ADD_P2: tftPrompt(F("Player 2 name:"), disp); break;
+    case ST_ADD_P1: tftPrompt(F("P1 name:"), disp); break;
+    case ST_ADD_P2: tftPrompt(F("P2 name:"), disp); break;
     case ST_EDT_TN: tftPrompt(F("New team name:"), disp); break;
     case ST_EDT_P1: tftPrompt(F("New P1 name:"),   disp); break;
     case ST_EDT_P2: tftPrompt(F("New P2 name:"),   disp); break;
@@ -229,7 +229,7 @@ void decode(uint8_t op) {
   if (op == OP_UND) {
     if (undoTop < 0) {
       fN = true; pFlags();
-      tftMessage(F("Nothing to undo"));
+      tftMessage(F("No undo"));
       redrawCurrent();
     } else {
       rSA      = undoStk[undoTop].sA;
@@ -255,15 +255,14 @@ void decode(uint8_t op) {
   }
   if (op == OP_FLUSH && st == ST_MENU) {
     st = ST_FLUSH_CONF;
-    tftConfirm(F("FLUSH ALL DATA?"), F("Teams/Players/Hist"));
+    tftConfirm(F("FLUSH?"), F("Teams/Players/Hist"));
     return;
   }
   if (op == OP_BCK && st == ST_GAME) {
     st = ST_LEAVE_CONF;
-    tftConfirm(F("LEAVE MATCH?"), F("Progress won't save"));
+    tftConfirm(F("LEAVE?"), F("no save"));
     return;
   }
-  if (op == OP_BAD) return;
 
   switch (st) {
     case ST_MENU:       execMenu(op);       break;
@@ -324,13 +323,11 @@ void execDetail(uint8_t op) {
       case 2: editT=detT; editP=T[detT].p2; st=ST_EDT_P2; beginTextEntry(); break;
       case 3: editT=detT; st=ST_DEL_CONF; tftConfirm(F("DELETE TEAM?"), F("+players+history")); break;
       case 4:
-        if (T[detT].p1 < 0) { tftMessage(F("No P1 assigned")); pDetail(detT); break; }
         htPlayer = T[detT].p1; htChainPlayer2 = -1; htCur = 0;
         htFinalState = ST_DETAIL; htFinalCur = 4;
         st = ST_HITTYPE; pHitType();
         break;
       case 5:
-        if (T[detT].p2 < 0) { tftMessage(F("No P2 assigned")); pDetail(detT); break; }
         htPlayer = T[detT].p2; htChainPlayer2 = -1; htCur = 0;
         htFinalState = ST_DETAIL; htFinalCur = 5;
         st = ST_HITTYPE; pHitType();
@@ -354,7 +351,7 @@ void execDelConf(uint8_t op) {
     if (T[ti].p2 >= 0) { P[T[ti].p2].active = false; T[ti].p2 = -1; }
     T[ti].active = false;
     saveAll();
-    tftMessage(F("Team deleted"));
+    tftMessage(F("deleted"));
     st = ST_TEAMS; cur = 0; pTeams();
   }
   if (op == OP_BCK || op == OP_DN) { st = ST_DETAIL; cur = 3; pDetail(detT); }
@@ -427,7 +424,7 @@ void execSetB(uint8_t op) {
   if (op == OP_DN)  { cur = (cur + 1) % tc; pPick(); return; }
   if (op == OP_SEL) {
     int8_t pick = nthTeam(cur);
-    if (pick == selA) { tftMessage(F("Cannot pick same team")); pPick(); return; }
+    if (pick == selA) { tftMessage(F("same team")); pPick(); return; }
     selB = pick; startGame();
   }
   if (op == OP_BCK) { selA = -1; st = ST_SET_A; cur = 0; pPick(); }
@@ -469,7 +466,7 @@ void execFlushConf(uint8_t op) {
     histHead = 0; histCnt = 0; undoTop = -1;
     selA = -1; selB = -1;   // stale picks must not survive a flush
     saveAll();
-    tftMessage(F("Data Flushed"));
+    tftMessage(F("Flushed"));
     st = ST_MENU; cur = 0; pMenu();
   }
   if (op == OP_BCK || op == OP_DN) { st = ST_MENU; cur = 0; pMenu(); }
